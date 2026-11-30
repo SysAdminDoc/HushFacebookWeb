@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.56 (2026-11-30, unreleased)
+
+* Tools has a new Select all chats switch (#21). Facebook's Messages page already lets you pick chats and delete them together (choose Select chat in any chat's menu), but you had to tick them one by one. With the switch on, a Select all button sits above Facebook's Delete. It ticks every chat, loading the rest of the list as it goes, and then turns into Clear all. Nothing gets deleted until you press Delete yourself and answer Facebook's question.
+
 ## v0.0.55 (2026-11-25, unreleased)
 
 * Keep chats you open looking unread works on end-to-end encrypted chats now (#5). Opening one sends its read receipt the same way a plain chat does, and Hide read receipts was already holding it back. The chat list part only looked for plain chats, though, so an encrypted one showed as read until you reloaded. The switch's description now says what it covers on those chats.
