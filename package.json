@@ -32,7 +32,7 @@
     "playwright": "1.65.1"
   },
   "overrides": {
-    "minimatch": "11.0.8"
+    "minimatch": "11.0.10"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
