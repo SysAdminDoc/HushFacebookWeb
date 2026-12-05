@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.57 (2026-12-05, unreleased)
+
+* The Feed page has a new Hide old posts switch under Your filters (#20). Pick 1, 3, 7 or 30 days and posts older than that stay out of Home and its Feeds. A share counts from when it was shared, not from when the post it shares went up. It starts off and needs page mode.
+
 ## v0.0.56 (2026-11-30, unreleased)
 
 * Tools has a new Select all chats switch (#21). Facebook's Messages page already lets you pick chats and delete them together (choose Select chat in any chat's menu), but you had to tick them one by one. With the switch on, a Select all button sits above Facebook's Delete. It ticks every chat, loading the rest of the list as it goes, and then turns into Clear all. Nothing gets deleted until you press Delete yourself and answer Facebook's question.

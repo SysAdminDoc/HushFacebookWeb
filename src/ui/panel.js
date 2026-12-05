@@ -65,6 +65,7 @@ const REASON_WORDS = {
   Sponsored: 'Ads',
   Reels: 'Reels',
   'AI-labeled': 'Labeled as AI',
+  Old: 'Old posts',
 };
 const reasonWords = (reason) => (Object.hasOwn(REASON_WORDS, reason) ? t(REASON_WORDS[reason]) : reason);
 // How many reasons Overview names under its hidden count, the most common first.
