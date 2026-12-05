@@ -74,11 +74,22 @@ export function rowOf(link) {
   return row;
 }
 
+// A pop-up notification: an item in the list Facebook keeps in a fixed layer right under body,
+// one item per pop-up, holding a "New notification" heading, a close button and the
+// notification's own row (live 2026-12-05 on Home). The bell's list and the Notifications page
+// sit deep inside the app, so this never reaches them.
+const TOAST = 'body > div > ul > li';
+
 export function hideKindsCss(get) {
   const groups = GROUPS.filter(({ option }) => get(`hideNotificationKinds.${option}`)).map(({ option }) => option);
   if (parseKinds(get('hideNotificationKinds.custom')).size) groups.push(CUSTOM);
-  if (!groups.length) return '';
-  return `${groups.map((group) => `[${KIND_MARK}="${group}"]`).join(',\n')} { display: none !important; }`;
+  const rules = [];
+  if (groups.length) rules.push(`${groups.map((group) => `[${KIND_MARK}="${group}"]`).join(',\n')} { display: none !important; }`);
+  // A hidden kind takes its whole pop-up, or an empty frame with a close button stays behind.
+  // Its own rule, so a browser without :has() still hides the rows above.
+  const toasts = get('hideNotificationKinds.toasts') ? [`${TOAST}:has(${LINKS})`] : groups.map((group) => `${TOAST}:has([${KIND_MARK}="${group}"])`);
+  if (toasts.length) rules.push(`${toasts.join(',\n')} { display: none !important; }`);
+  return rules.join('\n');
 }
 
 export function createKindMarker({ doc, enabled, custom, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
@@ -135,10 +146,11 @@ export default {
   section: 'notifications',
   android: 'Block promotional notifications',
   title: 'Hide kinds of notifications',
-  description: 'Takes the kinds of notification you pick out of the Notifications list and page. Birthdays, memories and suggestions are some of them. The red count on the bell still counts them.',
+  description: 'Takes the kinds of notification you pick out of the Notifications list, the page and the pop-ups in the corner. Birthdays, memories and suggestions are some of them. The red count on the bell still counts them.',
   default: false,
   options: [
     ...GROUPS.map(({ option, label, default: on }) => ({ key: option, type: 'toggle', label: `Hide ${label.charAt(0).toLowerCase()}${label.slice(1)}`, default: on })),
+    { key: 'toasts', type: 'toggle', label: 'Hide pop-up notifications', default: false },
     { key: 'custom', type: 'text', lines: 1, label: 'Other kinds to hide, by the names Diagnostics shows', default: '', maxLength: 2000 },
   ],
   css: hideKindsCss,

@@ -42,8 +42,22 @@ const picked = (values = {}) => (key) => {
   return hideNotificationKinds.options.find((spec) => spec.key === option)?.default;
 };
 
-// The rows a CSS rule hides, by the kind each row was drawn with.
-const hiddenBy = (doc, css) => (css ? [...doc.querySelectorAll(css.slice(0, css.indexOf(' {')))].map((el) => el.dataset.kind).sort() : []);
+// The rows the CSS rules hide, by the kind each row was drawn with.
+const hiddenBy = (doc, css) => [...new Set(css.split('}').map((rule) => rule.slice(0, rule.indexOf('{')).trim()).filter(Boolean)
+  .flatMap((selector) => [...doc.querySelectorAll(selector)]))].map((el) => el.dataset.kind).sort();
+
+// A pop-up notification as Facebook drew one in the corner of Home (live 2026-12-05, structure
+// only): a fixed layer right under body holding a list, one item per pop-up, each with a
+// "New notification" heading, a close button and the notification's own row.
+const toast = (id, kind, path = '/photo.php') => `
+  <li data-kind="toast:${kind}"><div><div><div role="complementary">
+    <div><div><h2><span>New notification</span></h2></div><div role="button" tabindex="0" aria-label="Close"></div></div>
+    <div>${row(id, kind, path)}</div>
+    <div role="alert" aria-live="polite">Someone did something</div>
+  </div></div></div></li>`;
+const TOASTS = `<div data-visualcompletion="ignore" style="position: fixed"><ul>${toast(21, 'birthday_reminder')}${toast(22, 'feedback_reaction_generic')}</ul><div></div></div>`;
+// The app itself, with the bell's list open, drawn as list items too.
+const APP = `<div class="mount"><div role="banner"><div role="dialog"><ul><li data-kind="bell-item">${row(31, 'birthday_reminder')}</li></ul></div></div>${PAGE}</div>`;
 
 test('the kind comes from the link, the same name as in the notifications data', () => {
   assert.equal(notifType(`${FB}/groups/x/?notif_id=1&notif_t=group_r2j_approved&ref=notif`), 'group_r2j_approved');
@@ -145,6 +159,22 @@ test('a reused row follows its new kind, and switching off takes the marks away'
   assert.equal(doc.querySelectorAll(`[${KIND_MARK}]`).length, 0);
 });
 
+test('a pop-up of a hidden kind goes whole, its frame and close button with it', () => {
+  const { document: doc } = page(`${APP}${TOASTS}`);
+  createKindMarker({ doc, enabled: () => true, custom: () => new Set(), setTimer: () => 0 }).sync();
+  const hidden = hiddenBy(doc, hideKindsCss(picked()));
+  assert.ok(hidden.includes('toast:birthday_reminder'), 'the birthday pop-up, not just the row inside it');
+  assert.ok(!hidden.includes('toast:feedback_reaction_generic'), 'a reaction pop-up stays while reactions are shown');
+  assert.ok(!hidden.includes('bell-item'), "the bell's list keeps its own items, only the row inside goes");
+});
+
+test('Hide pop-up notifications takes every pop-up at once and leaves the list and page alone', () => {
+  const { document: doc } = page(`${APP}${TOASTS}`);
+  const none = { birthdays: false, memories: false, suggestions: false, follow: false };
+  assert.deepEqual(hiddenBy(doc, hideKindsCss(picked({ ...none, toasts: true }))), ['toast:birthday_reminder', 'toast:feedback_reaction_generic']);
+  assert.deepEqual(hiddenBy(doc, hideKindsCss(picked(none))), []);
+});
+
 test('the feature starts off, offers a switch per group and reports to Diagnostics', () => {
   const win = page();
   const rows = [];
@@ -153,6 +183,7 @@ test('the feature starts off, offers a switch per group and reports to Diagnosti
   assert.match(rows[0][1](), /friend/);
   assert.equal(hideNotificationKinds.default, false);
   assert.equal(hideNotificationKinds.section, 'notifications');
-  assert.deepEqual(hideNotificationKinds.options.map((spec) => spec.key), [...GROUPS.map((group) => group.option), 'custom']);
+  assert.deepEqual(hideNotificationKinds.options.map((spec) => spec.key), [...GROUPS.map((group) => group.option), 'toasts', 'custom']);
+  assert.equal(hideNotificationKinds.options.find((spec) => spec.key === 'toasts').default, false);
   assert.equal(hideNotificationKinds.options.find((spec) => spec.key === 'birthdays').label, 'Hide birthdays');
 });

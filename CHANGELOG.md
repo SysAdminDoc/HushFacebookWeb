@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.60 (2026-12-05, unreleased)
+
+* Hide kinds of notifications has a new Hide pop-up notifications choice, off to start. It takes away the card that pops up in the corner when a notification comes in while you're on Facebook, and the notification still waits under the bell. A kind you hide now takes its pop-up with it as well, so no empty card with only a close button is left behind.
+
 ## v0.0.59 (2026-12-05, unreleased)
 
 * **Tooling:** cross-spawn 7.1.2 and minimatch 11.0.10 under ESLint, for GitHub's alerts on the older ones. Both are build-time only and never reach the script.
