@@ -4,6 +4,7 @@
 
 * The Feed page has a new Hide old posts switch under Your filters (#20). Pick 1, 3, 7 or 30 days and posts older than that stay out of Home and its Feeds. A share counts from when it was shared, not from when the post it shares went up. It starts off and needs page mode.
 * The Download button stays with its photo or video when Facebook moves a post without you scrolling (#21). A photo loading above it, See more opening a post or a comment box opening used to leave the button where the media had been, sitting over some other post until you moved the mouse. After you close the photo viewer with Escape, scrolling hands the button back to the mouse too, so it comes up on the next photo you point at.
+* Downloads has a new Download beside Share switch (#21). It adds a Download button after Share under each post with a photo or video, and it saves the same file the floating Download button does. Facebook's row shows icons with no words these days, so the button does too, unless Share shows its word.
 
 ## v0.0.56 (2026-11-30, unreleased)
 
