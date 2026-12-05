@@ -348,7 +348,7 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
       shown: Boolean(button && !button.hidden && host?.isConnected),
       text: button?.textContent ?? '',
       busy: running,
-      archive: Boolean(archive && !archive.hidden && host?.isConnected) ? archive.textContent : null,
+      archive: archive && !archive.hidden && host?.isConnected ? archive.textContent : null,
     }),
     click: () => button?.click(),
     archive: () => archive?.click(),
