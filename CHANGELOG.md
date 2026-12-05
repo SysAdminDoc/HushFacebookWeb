@@ -1,9 +1,12 @@
 # Changelog
 
+## v0.0.59 (2026-12-05, unreleased)
+
+* **Tooling:** cross-spawn 7.1.2 and minimatch 11.0.10 under ESLint, for GitHub's alerts on the older ones. Both are build-time only and never reach the script.
+
 ## v0.0.58 (2026-12-05, unreleased)
 
 * Select all chats can archive now too (#21). Tick some chats, or press Select all, and an Archive button sits beside it. It moves each ticked chat to Archived chats through the chat's own menu, one a second, and reads Stop while it works. Facebook's bar only offers Mark as unread and Delete, so before this you had to archive chats one by one. They're all still there under Archived chats.
-* **Tooling:** cross-spawn 7.1.2 and minimatch 11.0.10 under ESLint, for GitHub's alerts on the older ones. Both are build-time only and never reach the script.
 
 ## v0.0.57 (2026-12-05, unreleased)
 
