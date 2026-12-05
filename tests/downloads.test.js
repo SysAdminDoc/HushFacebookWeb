@@ -8,7 +8,8 @@ import { fixtureLines, parseLine } from './helpers/fixtures.js';
 import { FACEBOOK_ID, ascii, iptc, jpeg, photoshop, resource, segment } from './helpers/jpeg.js';
 import { boxes, text, trackFile } from './helpers/mp4.js';
 import { EXTENSION_RELOADED } from '../src/core/bridge.js';
-import { extensionOf, fileName, saveFile, startSave } from '../src/core/download.js';
+import { extensionOf, fileName, MAX_JOIN_BYTES, saveFile, startSave } from '../src/core/download.js';
+import { fetchForSave } from '../src/core/media-fetch.js';
 import { createMediaIndex, MEDIA_MARKERS, photoFile, videoFiles } from '../src/core/media-index.js';
 import { cornerControls, createDownloadButton, mediaAt } from '../src/features/downloads/button.js';
 import { authorOf, findMedia, linkTarget, nearestVideoLink, pageTarget, planSave } from '../src/features/downloads/find.js';
@@ -822,6 +823,145 @@ test('cancelling a two-part save stops both transfers, and one part failing stop
   await assert.rejects(arriving.done, (error) => error.cancelled === true);
   await nextTurn();
   assert.deepEqual(doc.clicks, []);
+});
+
+test("the Chrome extension fetches a JPEG or a video's parts outside the page first, and the page's fetch takes over when that fails", async (t) => {
+  const made = [];
+  const createObjectURL = URL.createObjectURL;
+  URL.createObjectURL = (blob) => (made.push(blob), 'blob:x');
+  t.after(() => { URL.createObjectURL = createObjectURL; });
+  const url = 'https://scontent.example.invalid/v/1_n.jpg';
+  const parts = ['https://video.example.invalid/p.mp4', 'https://video.example.invalid/s.mp4'];
+  const files = {
+    [url]: jpeg(segment(0xe0, ascii('JFIF\0'))),
+    [parts[0]]: trackFile({ fragments: [[0, 'P0']] }),
+    [parts[1]]: trackFile({ mediaScale: 44100, fragments: [[0, 'S0']] }),
+  };
+  const fetched = [];
+  const win = { fetch: async (address) => (fetched.push(address), new Response(files[address].slice())) };
+  const asked = [];
+  // The extension's save, ending with onload ('load') or with that report to onerror.
+  const outside = (end) => (options) => {
+    asked.push({ url: options.url, parts: options.parts, name: options.name, byteLimit: options.byteLimit, timeout: options.timeout });
+    queueMicrotask(() => (end === 'load' ? options.onload() : options.onerror(end)));
+    return { abort() {} };
+  };
+  const managed = [];
+  const download = (options) => (managed.push(options.name), options.onload(), {});
+
+  // Saved outside the page: no fetch from it, no link and no manager.
+  let doc = fakeDoc();
+  assert.equal(await saveFile({ url, name: 'a.jpg', api: { download, fetchSave: outside('load') }, doc, win }), 'extension');
+  assert.equal(await saveFile({ parts, name: 'b.mp4', api: { download, fetchSave: outside('load') }, doc, win }), 'extension');
+  assert.deepEqual(asked, [
+    { url, parts: undefined, name: 'a.jpg', byteLimit: MAX_JOIN_BYTES, timeout: 600000 },
+    { url: undefined, parts, name: 'b.mp4', byteLimit: MAX_JOIN_BYTES, timeout: 600000 },
+  ]);
+  assert.deepEqual([fetched, doc.clicks, managed], [[], [], []]);
+
+  // Anything but a cancel or a final reason, the reload included, and the page saves it as before.
+  asked.length = 0;
+  doc = fakeDoc();
+  const failed = outside({ error: 'the extension could not start the save' });
+  assert.equal(await saveFile({ url, name: 'c.jpg', api: { download, fetchSave: failed }, doc, win }), 'link');
+  assert.equal(await saveFile({ parts, name: 'd.mp4', api: { download, fetchSave: failed }, doc, win }), 'link');
+  const reloaded = outside({ error: 'the extension was updated while it saved', code: EXTENSION_RELOADED, final: false });
+  assert.equal(await saveFile({ url, name: 'e.jpg', api: { download, fetchSave: reloaded }, doc, win }), 'link');
+  assert.equal(asked.length, 3);
+  assert.deepEqual(doc.clicks, ['c.jpg', 'd.mp4', 'e.jpg']);
+  assert.deepEqual(fetched, [url, ...parts, url]);
+  assert.deepEqual(managed, []);
+  const joined = new Uint8Array(await made[1].arrayBuffer());
+  assert.deepEqual(boxes(joined).filter((b) => b.type === 'mdat').map((b) => text(joined, b)), ['P0', 'S0']);
+
+  // A final reason (past the limit, parts that don't fit) or a cancel in the browser stands.
+  fetched.length = 0;
+  const over = outside({ error: 'it went past the transfer limit. Try a lower quality', final: true });
+  await assert.rejects(saveFile({ parts, name: 'f.mp4', api: { fetchSave: over }, doc, win }), /went past the transfer limit/);
+  await assert.rejects(saveFile({ url, name: 'g.jpg', api: { download, fetchSave: outside({ error: 'USER_CANCELED' }) }, doc, win }), (error) => error.cancelled === true);
+  assert.deepEqual(fetched, [], 'neither went on to the page');
+
+  // Other files keep the download they had.
+  asked.length = 0;
+  assert.equal(await saveFile({ url: 'https://scontent.example.invalid/v/1_n.png', name: 'h.png', api: { download, fetchSave: outside('load') }, doc, win }), 'manager');
+  assert.deepEqual([asked, managed], [[], ['h.png']]);
+});
+
+test("cancel or the deadline stops a save the extension fetches, and nothing starts after it", async () => {
+  const url = 'https://scontent.example.invalid/v/1_n.jpg';
+  const parts = ['https://video.example.invalid/p.mp4', 'https://video.example.invalid/s.mp4'];
+  const aborted = [];
+  let running = null;
+  const fetchSave = (options) => {
+    running = options;
+    return { abort: () => aborted.push(options.name) };
+  };
+  let fetches = 0;
+  let managed = 0;
+  const win = { fetch: async () => (fetches++, new Response('x')) };
+  const api = { download: () => (managed++, {}), fetchSave };
+  for (const [source, name] of [[{ url }, 'a.jpg'], [{ parts }, 'b.mp4']]) {
+    const doc = fakeDoc();
+    const save = startSave({ ...source, name, api, doc, win });
+    save.cancel();
+    await assert.rejects(save.done, (error) => error.cancelled === true);
+    // An end that comes after changes nothing.
+    running.onload();
+    running.onerror({ error: 'the extension could not start the save' });
+    await nextTurn();
+    assert.deepEqual(doc.clicks, []);
+  }
+  assert.deepEqual(aborted, ['a.jpg', 'b.mp4']);
+  const timed = startSave({ url, name: 'c.jpg', api, doc: fakeDoc(), win, deadline: 20 });
+  await assert.rejects(timed.done, /took too long/);
+  await nextTurn();
+  assert.deepEqual(aborted, ['a.jpg', 'b.mp4', 'c.jpg']);
+  assert.deepEqual([fetches, managed], [0, 0]);
+});
+
+test("outside the page a JPEG comes back without Facebook's ID and a video's parts joined, fetched with no cookies and past the cache", async () => {
+  const url = 'https://scontent.example.invalid/v/1_n.jpg';
+  const parts = ['https://video.example.invalid/p.mp4', 'https://video.example.invalid/s.mp4'];
+  const app13 = segment(0xed, photoshop(resource(0x0404, [...iptc(2, 40, FACEBOOK_ID), 0])));
+  const served = jpeg(segment(0xe0, ascii('JFIF\0')), app13, segment(0xdb, [0, 1, 2, 3]));
+  const files = {
+    [url]: served,
+    [parts[0]]: trackFile({ fragments: [[0, 'P0'], [30720, 'P2']] }),
+    [parts[1]]: trackFile({ mediaScale: 44100, fragments: [[0, 'S0']] }),
+  };
+  const asked = [];
+  const win = { fetch: async (address, options) => (asked.push([address, options.credentials, options.cache]), new Response(files[address].slice())) };
+  const photo = await fetchForSave({ url, win }).done;
+  assert.equal(photo.type, 'image/jpeg');
+  const bytes = new Uint8Array(await photo.arrayBuffer());
+  assert.equal(Buffer.from(bytes).includes('FBMD'), false);
+  assert.equal(bytes.length, served.length - app13.length);
+  const video = await fetchForSave({ parts, win }).done;
+  assert.equal(video.type, 'video/mp4');
+  const joined = new Uint8Array(await video.arrayBuffer());
+  assert.deepEqual(boxes(joined).filter((b) => b.type === 'mdat').map((b) => text(joined, b)), ['P0', 'S0', 'P2']);
+  assert.deepEqual(asked, [url, ...parts].map((address) => [address, 'omit', 'no-store']));
+});
+
+test('outside the page, a transfer past its limit or parts that do not fit are final, a server error is not, and abort or the deadline stops the fetch', async () => {
+  const url = 'https://scontent.example.invalid/v/1_n.jpg';
+  const parts = ['https://video.example.invalid/p.mp4', 'https://video.example.invalid/s.mp4'];
+  const junk = { fetch: async () => new Response(new Uint8Array(64)) };
+  await assert.rejects(fetchForSave({ parts, byteLimit: 100, win: junk }).done, (error) => /transfer limit/.test(error.message) && error.final === true);
+  await assert.rejects(fetchForSave({ url, byteLimit: 10, win: junk }).done, (error) => /transfer limit/.test(error.message) && error.final === true);
+  await assert.rejects(fetchForSave({ parts, win: junk }).done, (error) => error.message === "the video and its sound didn't fit together" && error.final === true);
+  await assert.rejects(fetchForSave({ url, win: { fetch: async () => new Response(null, { status: 403 }) } }).done, (error) => error.message === 'the server answered 403' && error.final !== true);
+  assert.throws(() => fetchForSave({ url, byteLimit: MAX_JOIN_BYTES + 1, win: junk }), /Invalid video transfer limit/);
+
+  const signals = [];
+  const hanging = { fetch: (address, options) => (signals.push(options.signal), new Promise(() => {})) };
+  const stopped = fetchForSave({ parts, win: hanging });
+  stopped.abort();
+  await assert.rejects(stopped.done, (error) => error.cancelled === true);
+  assert.deepEqual(signals.map((signal) => signal.aborted), [true, true]);
+  const slow = fetchForSave({ url, win: hanging, timeout: 20 });
+  await assert.rejects(slow.done, /took too long/);
+  assert.equal(signals.at(-1).aborted, true);
 });
 
 test('a transfer well past twenty seconds still saves, and the deadline is ten minutes for the whole save', async (t) => {

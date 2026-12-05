@@ -56,7 +56,8 @@ export const BRIDGE_MAX_WRITES_PER_WINDOW = 600;
 export const BRIDGE_MAX_DOWNLOADS_PER_WINDOW = 8;
 // A page's name for one of its downloads (a UUID). The background keeps the same pattern.
 export const BRIDGE_DOWNLOAD_KEY = /^[A-Za-z0-9-]{8,64}$/;
-// The browser takes a download once the server starts answering, which a slow one can delay.
+// The browser takes a download once the server starts answering, which a slow one can delay. A
+// fetch-save is answered once the extension's own fetch has started.
 const DOWNLOAD_ANSWER_WITHIN = 60000;
 // Taken when the bundle loads, before the script's own JSON.parse hook or Facebook's code.
 const { stringify } = JSON;
@@ -830,7 +831,22 @@ function stoppedBecause(reason) {
 // transfer itself, and the page's own fetch can't read Facebook's files. A failure because the
 // extension was reloaded keeps EXTENSION_RELOADED as its code, so it shows under the reload
 // notice. reloaded() says whether the tab already knows, which makes a timeout the reload too.
-export const bridgeDownload = (bridge, { makeKey = () => globalThis.crypto.randomUUID(), reloaded = () => false } = {}) => ({ url, name, onload, onerror, ontimeout }) => {
+export const bridgeDownload = (bridge, { makeKey = () => globalThis.crypto.randomUUID(), reloaded = () => false } = {}) => ({ url, name, onload, onerror, ontimeout }) => (
+  bridgeSave(bridge, 'download', { url, name }, { makeKey, reloaded, onload, onerror, ontimeout })
+);
+
+// The Chrome extension's own fetch, in the same shape: the worker's offscreen document fetches
+// url (a JPEG) or parts (a video's picture and sound), takes Facebook's ID out or joins them,
+// and chrome.downloads saves the file, so Facebook's page never sees the fetch. The worker
+// answers once the fetch has started; a fetch that takes minutes ends through the 'download'
+// push, so only the save's own deadline (download.js) limits it. A fetch that failed ('failed')
+// is final only when the page's fetch would fail the same way, and one the extension's reload
+// cut off isn't, since the page's own fetch can still save it.
+export const bridgeFetchSave = (bridge, { makeKey = () => globalThis.crypto.randomUUID(), reloaded = () => false } = {}) => ({ url, parts, name, byteLimit, onload, onerror, ontimeout }) => (
+  bridgeSave(bridge, 'fetch-save', { ...(parts ? { parts } : { url }), name, byteLimit }, { makeKey, reloaded, onload, onerror, ontimeout, outside: true })
+);
+
+function bridgeSave(bridge, type, details, { makeKey, reloaded, onload, onerror, ontimeout, outside = false }) {
   const key = makeKey();
   let over = false;
   const cancel = () => bridge.request('download:cancel', { key }).catch(() => {});
@@ -845,14 +861,16 @@ export const bridgeDownload = (bridge, { makeKey = () => globalThis.crypto.rando
     const { state, error } = answer ?? {};
     if (state === 'complete') end(onload);
     else if (state === 'interrupted') end(() => onerror?.({ error: stoppedBecause(error), final: true }));
+    else if (state === 'failed') end(() => onerror?.({ error: String(error || 'the download stopped'), final: answer.final === true }));
     // The extension went away after the browser took the file, so its end will never come. The
-    // browser may well have finished it, so nothing tries again.
-    else if (state === 'gone') end(() => onerror?.({ error: 'the extension was updated while it saved', code: EXTENSION_RELOADED, final: true }));
+    // browser may well have finished it, so nothing tries again, unless the file was still the
+    // extension's own fetch, which the reload ended.
+    else if (state === 'gone') end(() => onerror?.({ error: 'the extension was updated while it saved', code: EXTENSION_RELOADED, final: !outside }));
   };
   const stopListening = bridge.on('download', (data) => {
     if (data?.key === key) ended(data);
   });
-  bridge.request('download', { url, name, key }, { timeout: DOWNLOAD_ANSWER_WITHIN }).then(ended, (error) => {
+  bridge.request(type, { ...details, key }, { timeout: DOWNLOAD_ANSWER_WITHIN }).then(ended, (error) => {
     if (over) return;
     // The browser may have started it all the same, and nothing should go on behind a failure.
     cancel();
@@ -867,4 +885,4 @@ export const bridgeDownload = (bridge, { makeKey = () => globalThis.crypto.rando
       cancel();
     },
   };
-};
+}

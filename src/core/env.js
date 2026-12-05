@@ -60,10 +60,11 @@ export function managerInfo() {
   };
 }
 
-// The manager's download and request functions, where it grants them.
+// The manager's download and request functions, where it grants them, and the extension's own
+// fetch outside the page (download.js startSave).
 export function gmApi() {
   const extension = extensionHost();
-  if (extension) return { download: extension.download, request: null };
+  if (extension) return { download: extension.download, request: null, fetchSave: extension.fetchSave };
   return {
     download: typeof GM_download === 'function' ? GM_download : null,
     request: typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null,

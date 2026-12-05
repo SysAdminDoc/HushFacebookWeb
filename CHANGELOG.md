@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.61 (2026-12-05, unreleased)
+
+* In Chrome, the extension now fetches the photos and joined videos you save by itself, outside Facebook's page, so Facebook's own scripts never see that second download. If that doesn't work it falls back to the old way and the file still saves. Chrome asks for one new permission for this, access to fbcdn.net, Facebook's file server. Firefox works as before.
+
 ## v0.0.60 (2026-12-05, unreleased)
 
 * Hide kinds of notifications has a new Hide pop-up notifications choice, off to start. It takes away the card that pops up in the corner when a notification comes in while you're on Facebook, and the notification still waits under the bell. A kind you hide now takes its pop-up with it as well, so no empty card with only a close button is left behind.

@@ -13,15 +13,21 @@
 //
 // A video Facebook only streams comes as two parts, its picture and its sound. Both are
 // fetched the same way, joined into one MP4 (mp4-merge.js) and saved through the link.
+//
+// The Chrome extension does both of those outside the page first (api.fetchSave): its
+// offscreen document fetches the file, cleans or joins it, and chrome.downloads saves it, so
+// Facebook's scripts never see a second fetch. Any failure there but a cancel or a final one
+// falls back to the page's own fetch above.
 
 import { EXTENSION_RELOADED } from './bridge.js';
 import { withoutFacebookId } from './jpeg-meta.js';
-import { mergeTracks } from './mp4-merge.js';
+import { cancelledError, fetchBlob, fetchParts, joinParts, MAX_JOIN_BYTES, transferBudget } from './media-fetch.js';
+
+export { MAX_JOIN_BYTES };
 
 // A long HD video on a slow connection takes minutes, and the limit covers the whole transfer.
 const TIMEOUT = 600000;
 const JPEG = /\.jpe?g$/i;
-export const MAX_JOIN_BYTES = 750e6;
 const RESERVED = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*']);
 
 // Control characters, zero-width marks, soft hyphens, direction marks and overrides (which can
@@ -61,7 +67,6 @@ export function extensionOf(url, fallback) {
 
 // A manager's error fields can be text or an object (the browser's own error, say).
 const describe = (value) => (value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''));
-const cancelledError = (cause) => Object.assign(new Error('you cancelled it', cause ? { cause } : undefined), { cancelled: true });
 // Whatever a try threw, as something that reads as a failure: a thrown '', 0, null or the like
 // would otherwise end the save as if it had worked.
 const failure = (thrown) => thrown || new Error('the download stopped');
@@ -71,10 +76,16 @@ const failure = (thrown) => thrown || new Error('the download stopped');
 // GM_xmlhttpRequest can run on), so the deadline is the save's own and covers every try.
 
 function viaManager(download, url, name, timeout) {
+  return handOff(download, { url, name, saveAs: false, timeout });
+}
+
+// A save something else carries out and reports on in GM_download's shape: the manager's
+// download, or the extension's own fetch (api.fetchSave).
+function handOff(start, details) {
   let handle = null;
   const done = new Promise((resolve, reject) => {
-    handle = download({
-      url, name, saveAs: false, timeout,
+    handle = start({
+      ...details,
       onload: () => resolve(),
       onerror: (error) => reject(Object.assign(new Error(describe(error?.error) || describe(error?.details) || 'the manager could not save it'), {
         cancelled: /cancel/i.test(`${describe(error?.error)} ${describe(error?.details)}`),
@@ -88,152 +99,6 @@ function viaManager(download, url, name, timeout) {
     });
   });
   return { done, abort: () => handle?.abort?.() };
-}
-
-// type: 'blob', or 'arraybuffer' for a part to be joined, so it isn't held as a Blob and a
-// copy of it at once.
-function fetchBlob(url, { request, win, timeout, type = 'blob', budget, part = 0 }) {
-  if (request) {
-    let handle = null;
-    let stopped = false;
-    let aborted = false;
-    let stopWhenStarted = false;
-    let rejectAborted;
-    const abort = () => {
-      if (aborted) return;
-      aborted = true;
-      if (!stopped) rejectAborted?.(cancelledError());
-      stopped = true;
-      stopWhenStarted = true;
-      handle?.abort?.();
-    };
-    const done = new Promise((resolve, reject) => {
-      rejectAborted = reject;
-      const fail = (error) => {
-        if (stopped) return;
-        reject(error);
-        try { abort(); } catch { /* The other part must still be stopped. */ }
-      };
-      const observe = (size) => {
-        if (!budget || stopped) return !stopped;
-        try {
-          budget.observe(part, size);
-          return true;
-        } catch (error) {
-          fail(error);
-          return false;
-        }
-      };
-      handle = request({
-        method: 'GET', url, responseType: type, timeout, anonymous: true,
-        ...(budget ? { onprogress: (event) => observe(event.loaded) } : {}),
-        onload: (response) => {
-          if (stopped) return;
-          if (!(response.status >= 200 && response.status < 300 && response.response)) {
-            fail(new Error(`the server answered ${response.status}`));
-            return;
-          }
-          if (!observe(response.response.byteLength ?? response.response.size)) return;
-          stopped = true;
-          resolve(response.response);
-        },
-        onerror: () => fail(new Error("the file couldn't be fetched")),
-        ontimeout: () => fail(new Error('it took too long')),
-        onabort: () => { if (!stopped) { stopped = true; reject(cancelledError()); } },
-      });
-      if (stopWhenStarted) {
-        try { handle?.abort?.(); } catch { /* A failed start remains failed. */ }
-      }
-    });
-    return { done, abort };
-  }
-  const controller = new (win.AbortController ?? AbortController)();
-  let reader = null;
-  const abort = () => {
-    controller.abort();
-    try { reader?.cancel().catch(() => {}); } catch { /* The body may already be released. */ }
-  };
-  const done = Promise.resolve(win.fetch(url, { credentials: 'omit', signal: controller.signal })).then(async (response) => {
-    if (!response.ok) throw new Error(`the server answered ${response.status}`);
-    if (budget) {
-      if (typeof response.body?.getReader !== 'function') throw new Error("this browser can't read the video as a stream");
-      const length = Number(response.headers?.get('content-length'));
-      if (Number.isFinite(length) && length > budget.limit) throw budget.tooLarge();
-      reader = response.body.getReader();
-      const chunks = [];
-      let bytes = 0;
-      try {
-        for (;;) {
-          const next = await reader.read();
-          if (next.done) break;
-          if (!ArrayBuffer.isView(next.value)) throw new Error("the video stream sent something that isn't bytes");
-          bytes += next.value.byteLength;
-          budget.observe(part, bytes);
-          chunks.push(next.value);
-        }
-        const result = new Uint8Array(bytes);
-        let offset = 0;
-        for (const chunk of chunks) {
-          result.set(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength), offset);
-          offset += chunk.byteLength;
-        }
-        return result.buffer;
-      } catch (error) {
-        abort();
-        throw error;
-      } finally {
-        reader.releaseLock?.();
-        reader = null;
-      }
-    }
-    return type === 'arraybuffer' ? response.arrayBuffer() : response.blob();
-  });
-  return { done, abort };
-}
-
-// A video's parts, fetched at once. One failing stops the rest, since the save is over then.
-function fetchParts(parts, options) {
-  const tries = [];
-  const abort = () => {
-    for (const step of tries) {
-      try { step.abort(); } catch { /* One manager's abort must not leave another request running. */ }
-    }
-  };
-  try {
-    for (const [part, url] of parts.entries()) tries.push(fetchBlob(url, { ...options, part, type: 'arraybuffer' }));
-  } catch (error) {
-    abort();
-    for (const step of tries) step.done.catch(() => {});
-    throw error;
-  }
-  const done = Promise.all(tries.map((step) => step.done));
-  done.catch(abort);
-  return { done, abort };
-}
-
-function transferBudget(limit) {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_JOIN_BYTES) throw new TypeError('Invalid video transfer limit');
-  const seen = new Map();
-  // Shown as "Couldn't save it: {reason}.", like every other reason here.
-  const tooLarge = () => new Error('it went past the transfer limit. Try a lower quality');
-  return {
-    limit, tooLarge,
-    observe(part, bytes) {
-      if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error("the transfer couldn't be measured");
-      seen.set(part, Math.max(seen.get(part) ?? 0, bytes));
-      if ([...seen.values()].reduce((total, value) => total + value, 0) > limit) throw tooLarge();
-    },
-  };
-}
-
-// Any fault in the parts (a file cut short reads past its end too) gets the reason a save's
-// notice shows, with the merger's own kept for the log.
-function joinParts(picture, sound) {
-  try {
-    return mergeTracks(new Uint8Array(picture), sound ? new Uint8Array(sound) : null);
-  } catch (error) {
-    throw new Error("the video and its sound didn't fit together", { cause: error });
-  }
 }
 
 export function saveThroughLink(blob, name, doc, container) {
@@ -258,10 +123,11 @@ export function saveThroughLink(blob, name, doc, container) {
   }
 }
 
-// api: { download, request } from the manager (env.js gmApi), either may be null.
+// api: { download, request } from the manager (env.js gmApi), either may be null, and the
+// Chrome extension's fetchSave.
 // parts: in place of url, a picture and a sound address to fetch together and join.
 // container: where the temporary link goes, so nothing is added to Facebook's markup.
-// Returns { done, cancel }. done resolves 'manager' or 'link', the way it was saved, or rejects
+// Returns { done, cancel }. done resolves 'extension', 'manager' or 'link', the way it was saved, or rejects
 // (error.cancelled when the person cancelled, here or in the browser). It settles once, and
 // whatever ends it first (the save, an error, cancel() or the deadline) stops the try that's
 // running. A cancel or the deadline never starts the next try.
@@ -297,9 +163,28 @@ export function startSave({ url, parts = null, name, api = {}, doc = globalThis.
     }
   };
 
+  // The extension's own fetch: 'extension' once the browser has the whole file, null to go on
+  // to the page's fetch, and undefined when the save is already over.
+  const outsidePage = async (source) => {
+    try {
+      await attempt(handOff(api.fetchSave, { ...source, name, byteLimit, timeout: deadline }));
+      return 'extension';
+    } catch (thrown) {
+      if (over) return undefined;
+      const error = failure(thrown);
+      if (error.cancelled) throw cancelledError(error);
+      if (error.final) throw error;
+      return null;
+    }
+  };
+
   const run = async () => {
     if (parts) {
       const budget = transferBudget(byteLimit);
+      if (api.fetchSave) {
+        const how = await outsidePage({ parts });
+        if (how !== null) return how;
+      }
       const request = api.requestProgress === false ? null : api.request;
       const [picture, sound] = await attempt(fetchParts(parts, { request, win, timeout: deadline, budget }));
       if (over) return undefined;
@@ -312,6 +197,10 @@ export function startSave({ url, parts = null, name, api = {}, doc = globalThis.
     let fetchFailed = null;
     let managerFailed = null;
     if (JPEG.test(name)) {
+      if (api.fetchSave) {
+        const how = await outsidePage({ url });
+        if (how !== null) return how;
+      }
       try {
         return await fetchAndLink(true);
       } catch (thrown) {

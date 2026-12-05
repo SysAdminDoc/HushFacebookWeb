@@ -21,6 +21,7 @@ import {
   STORAGE_REVISION_ORDER_KEY,
   STORAGE_REVISIONS_KEY,
   bridgeDownload,
+  bridgeFetchSave,
   channelNames,
   connectBridge,
   createBridgeStorage,
@@ -2752,6 +2753,112 @@ test('the isolated half refuses download requests without a key or with anything
   assert.deepEqual((await forged.send('download', { url, name: 'a.jpg', key })).result, { id: 7, state: 'in_progress' });
   // Its end comes, as the worker would send it, so nothing is left for the reload check to watch.
   chrome.tellPage({ type: 'download-state', key, state: 'complete' });
+});
+
+test("a save the extension fetches itself goes through to the worker and ends like a download, a failed one saying if it's final", async (t) => {
+  const win = page();
+  const chrome = fakeChrome({}, {
+    download: (message) => (message.type === 'download:cancel'
+      ? { ok: true, result: { cancelled: true } }
+      : { ok: true, result: { state: 'fetching' } }),
+  });
+  await startIsolated(win, chrome);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const keys = Array.from({ length: 5 }, (_, n) => `0f8e2a52-6a51-4c39-9d3b-00000000030${n + 1}`);
+  let made = 0;
+  const fetchSave = bridgeFetchSave(connectBridge({ doc: win.document, win, secret: randomUUID() }), { makeKey: () => keys[made++] });
+  const url = 'https://scontent.xx.fbcdn.net/v/a.jpg';
+  const parts = ['https://video.xx.fbcdn.net/v/p.mp4', 'https://video.xx.fbcdn.net/v/s.mp4'];
+  const ends = {};
+  const start = (name, source) => fetchSave({
+    ...source, name, byteLimit: 750e6,
+    onload: () => { ends[name] = 'saved'; },
+    onerror: (error) => { ends[name] = error; },
+  });
+  start('a.jpg', { url });
+  start('b.mp4', { parts });
+  start('c.jpg', { url });
+  await settle();
+  assert.deepEqual(chrome.sent, [
+    { type: 'fetch-save', url, name: 'a.jpg', key: keys[0], byteLimit: 750e6 },
+    { type: 'fetch-save', parts, name: 'b.mp4', key: keys[1], byteLimit: 750e6 },
+    { type: 'fetch-save', url, name: 'c.jpg', key: keys[2], byteLimit: 750e6 },
+  ]);
+  assert.deepEqual(ends, {}, 'started is not saved');
+  chrome.tellPage({ type: 'download-state', key: keys[0], state: 'complete' });
+  chrome.tellPage({ type: 'download-state', key: keys[1], state: 'failed', error: 'it went past the transfer limit. Try a lower quality', final: true });
+  chrome.tellPage({ type: 'download-state', key: keys[2], state: 'failed', error: 'the server answered 403', final: 'yes' });
+  await settle();
+  assert.deepEqual(ends, {
+    'a.jpg': 'saved',
+    'b.mp4': { error: 'it went past the transfer limit. Try a lower quality', final: true },
+    'c.jpg': { error: 'the server answered 403', final: false },
+  });
+
+  // A cancel stops it in the worker, and a reload while one is fetched lets the page try its own.
+  start('d.jpg', { url }).abort();
+  await settle();
+  assert.deepEqual(chrome.sent.at(-1), { type: 'download:cancel', key: keys[3] });
+  start('e.jpg', { url });
+  await settle();
+  delete chrome.runtime.id;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual(ends['e.jpg'], { error: 'the extension was updated while it saved', code: EXTENSION_RELOADED, final: false });
+  assert.equal(Object.hasOwn(ends, 'd.jpg'), false);
+});
+
+test('the isolated half passes on only a well-formed fetch-save, within the download allowance, and never in Firefox', async () => {
+  // Refused or not, each ask counts toward the page's download allowance, so a new page takes
+  // over before it runs out.
+  const fresh = async () => {
+    const win = page();
+    const chrome = fakeChrome({}, { download: () => ({ ok: true, result: { state: 'fetching' } }) });
+    await startIsolated(win, chrome);
+    return { chrome, forged: forgedChannel(win) };
+  };
+  const pages = [];
+  const key = (n = 0) => `0f8e2a52-6a51-4c39-9d3b-00000000040${n}`;
+  const url = 'https://scontent.xx.fbcdn.net/v/a.jpg';
+  const parts = ['https://video.xx.fbcdn.net/v/p.mp4', 'https://video.xx.fbcdn.net/v/s.mp4'];
+  const photo = { url, name: 'a.jpg', key: key(), byteLimit: 750e6 };
+  for (const [index, payload] of [
+    { url, name: 'a.jpg', byteLimit: 750e6 },
+    { ...photo, key: 'short' },
+    { ...photo, url: '' },
+    { ...photo, name: '' },
+    { ...photo, parts },
+    { ...photo, url: undefined, parts: [...parts, url] },
+    { ...photo, url: undefined, parts: [] },
+    { ...photo, url: undefined, parts: [7] },
+    { ...photo, byteLimit: 750e6 + 1 },
+    { ...photo, byteLimit: 1.5 },
+    { ...photo, byteLimit: undefined },
+    { ...photo, href: 'blob:chrome-extension://hfw/x' },
+  ].entries()) {
+    if (index % BRIDGE_MAX_DOWNLOADS_PER_WINDOW === 0) pages.push(await fresh());
+    await refused(pages.at(-1).forged.send('fetch-save', JSON.parse(JSON.stringify(payload))), /not allowed/, JSON.stringify(payload));
+  }
+  for (const { chrome } of pages) assert.deepEqual(chrome.sent, []);
+
+  const { chrome: passed, forged } = await fresh();
+  assert.deepEqual((await forged.send('fetch-save', photo)).result, { state: 'fetching' });
+  const video = { parts, name: 'b.mp4', key: key(1), byteLimit: 750e6 };
+  assert.deepEqual((await forged.send('fetch-save', video)).result, { state: 'fetching' });
+  assert.deepEqual(passed.sent, [{ type: 'fetch-save', ...photo }, { type: 'fetch-save', ...video }]);
+  for (let n = 2; n < BRIDGE_MAX_DOWNLOADS_PER_WINDOW; n++) {
+    assert.equal((await forged.send(n % 2 ? 'download' : 'fetch-save', { url, name: 'a.jpg', key: key(n), ...(n % 2 ? {} : { byteLimit: 750e6 }) })).ok, true);
+  }
+  await refused(forged.send('fetch-save', { ...photo, key: key(9) }), /too many extension requests/);
+  for (let n = 0; n < BRIDGE_MAX_DOWNLOADS_PER_WINDOW; n++) passed.tellPage({ type: 'download-state', key: key(n), state: 'complete' });
+
+  // Firefox has no offscreen documents, so the request never reaches its worker.
+  const firefoxWin = page();
+  const firefox = fakeChrome({}, { download: () => ({ ok: true, result: { state: 'fetching' } }) });
+  firefox.runtime.getURL = (path) => `moz-extension://hfw/${path}`;
+  await startIsolated(firefoxWin, firefox);
+  await refused(forgedChannel(firefoxWin).send('fetch-save', photo), /outside the page/);
+  assert.deepEqual(firefox.sent, []);
 });
 
 test('Check now reaches the worker as a bare request and brings its answer back', async () => {

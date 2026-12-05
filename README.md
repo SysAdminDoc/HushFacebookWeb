@@ -1,7 +1,7 @@
 ![HushFacebook Web, a quieter Facebook feed. The same Home feed twice, first with an ad at the top, then with Calm theme on and the ad and a suggested post folded into short notes.](assets/readme-hero.jpg)
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.0.60-8ABFFF" alt="Version 0.0.60">
+  <img src="https://img.shields.io/badge/version-0.0.61-8ABFFF" alt="Version 0.0.61">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/platform-userscript%20%7C%20Chrome%20extension-1877F2" alt="Platform userscript or Chrome extension">
   <img src="https://img.shields.io/badge/for-Tampermonkey%20%7C%20Violentmonkey-00485B" alt="For Tampermonkey or Violentmonkey">
@@ -17,7 +17,7 @@
 
 HushFacebook Web removes ads and suggested posts from Facebook in a desktop browser. It also adds downloads, privacy switches and playback controls. Run it as a userscript or a Chrome extension. Both use the same code and follow the features in [Hushfacebook](https://github.com/SysAdminDoc/HushFacebook), the patch bundle for the Android app.
 
-It's still early. The code is at 0.0.60, and [Releases](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest) has the newest published build, which can be a few versions behind. The [changelog](CHANGELOG.md) lists what changed in each version. [Feature parity](docs/feature-parity.md) explains how each Android patch carries over to the web.
+It's still early. The code is at 0.0.61, and [Releases](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest) has the newest published build, which can be a few versions behind. The [changelog](CHANGELOG.md) lists what changed in each version. [Feature parity](docs/feature-parity.md) explains how each Android patch carries over to the web.
 
 ## Install
 
@@ -47,7 +47,7 @@ The build also makes a Firefox copy of the extension, for Firefox 128 or newer. 
 2. Open `about:debugging#/runtime/this-firefox` and click **Load Temporary Add-on**.
 3. Pick `manifest.json` in that folder.
 
-A loaded-unpacked extension can't update itself, so once a day it asks GitHub for the latest release. When there's a newer one, the toolbar button shows NEW, Facebook shows a one-time note, and General in the settings says how to update: unzip the new release over the same folder and click Reload on the extensions page. Your settings stay. General also says when a check last worked, and Check now asks GitHub right away. A check that can't reach GitHub tries again in 15 minutes, then less and less often. Without a newer release, the button shows how many posts were hidden in that tab instead (General turns that off). The extension asks for storage (your settings), downloads (saving photos and videos), alarms (the release check) and the tab you click its button on. It runs only on facebook.com and in Instant Games frames, and the only other place it contacts is GitHub's release API.
+A loaded-unpacked extension can't update itself, so once a day it asks GitHub for the latest release. When there's a newer one, the toolbar button shows NEW, Facebook shows a one-time note, and General in the settings says how to update: unzip the new release over the same folder and click Reload on the extensions page. Your settings stay. General also says when a check last worked, and Check now asks GitHub right away. A check that can't reach GitHub tries again in 15 minutes, then less and less often. Without a newer release, the button shows how many posts were hidden in that tab instead (General turns that off). The extension asks for storage (your settings), downloads (saving photos and videos), alarms (the release check) and the tab you click its button on. In Chrome it also asks for offscreen and for fbcdn.net, Facebook's file server, so it can fetch the photos and videos you save by itself, outside Facebook's page. It runs only on facebook.com and in Instant Games frames. Besides Facebook's file server, the only place it contacts is GitHub's release API.
 
 Unzipping over the same folder keeps everything it remembers, down to your video speed. The browser ties an unpacked extension's storage to its folder, though. Load it from another folder, or remove it and load it again, and it starts from scratch. So before you move or remove it, click **Back up settings** in General and then restore that file in the new copy. Moving from the userscript works the same way. Back up in the userscript's settings, turn the userscript off in your manager, and restore the file in the extension. A backup holds your choices only. Seen posts, saved video spots, speed and volume stay behind.
 

@@ -380,17 +380,40 @@ const validStorageRequest = (type, payload) => {
   return false;
 };
 const validDownloadKey = (key) => typeof key === 'string' && BRIDGE_DOWNLOAD_KEY.test(key);
+const downloadAddress = (url) => boundedString(url, 8192) && url.length > 0;
+const downloadName = (name) => boundedString(name, 512) && name.length > 0;
+// A fetch-save carries a JPEG's address or a video's picture and sound, and the transfer limit:
+// at most MAX_JOIN_BYTES (src/core/media-fetch.js), kept here as a number so this script doesn't
+// take in the file code that sits beside it.
+const FETCH_SAVE_MAX_BYTES = 750e6;
+const fetchSaveRequest = (payload) => (
+  onlyKeys(payload, ['url', 'parts', 'name', 'key', 'byteLimit'])
+  && (Object.hasOwn(payload, 'parts')
+    ? !Object.hasOwn(payload, 'url')
+      && Array.isArray(payload.parts)
+      && payload.parts.length >= 1
+      && payload.parts.length <= 2
+      && payload.parts.every(downloadAddress)
+    : downloadAddress(payload.url))
+  && downloadName(payload.name)
+  && validDownloadKey(payload.key)
+  && Number.isSafeInteger(payload.byteLimit)
+  && payload.byteLimit >= 1
+  && payload.byteLimit <= FETCH_SAVE_MAX_BYTES
+);
 const validDownloadRequest = (type, payload) => (
   storageAccess.kind === 'facebook'
   && (type === 'download:cancel'
     ? onlyKeys(payload, ['key']) && validDownloadKey(payload.key)
-    : onlyKeys(payload, ['url', 'name', 'key'])
-      && boundedString(payload.url, 8192)
-      && payload.url.length > 0
-      && boundedString(payload.name, 512)
-      && payload.name.length > 0
-      && validDownloadKey(payload.key))
+    : type === 'fetch-save'
+      ? fetchSaveRequest(payload)
+      : onlyKeys(payload, ['url', 'name', 'key'])
+        && downloadAddress(payload.url)
+        && downloadName(payload.name)
+        && validDownloadKey(payload.key))
 );
+const DOWNLOAD_TYPES = new Set(['download', 'download:cancel', 'fetch-save']);
+const GECKO = chrome.runtime.getURL?.('')?.startsWith('moz-extension:') === true;
 const activeRequests = new Set();
 // Separate buckets, so a volume-slider drag can't use up the quota a settings save needs.
 const requestTimes = [];
@@ -403,7 +426,7 @@ const takeQuota = (times, limit, now = Date.now()) => {
   return true;
 };
 const requestAllowedNow = (type) => {
-  if (type === 'download') return takeQuota(downloadTimes, BRIDGE_MAX_DOWNLOADS_PER_WINDOW);
+  if (type === 'download' || type === 'fetch-save') return takeQuota(downloadTimes, BRIDGE_MAX_DOWNLOADS_PER_WINDOW);
   if (type === 'storage:set' || type === 'storage:remove') return takeQuota(writeTimes, BRIDGE_MAX_WRITES_PER_WINDOW);
   return takeQuota(requestTimes, BRIDGE_MAX_REQUESTS_PER_WINDOW);
 };
@@ -726,6 +749,15 @@ const handlers = {
     downloadStarted(key, answer);
     return answer;
   },
+  // The extension's own fetch. The worker answers once it has started, and the end comes like a
+  // download's, as does a reload while it runs. Firefox has no offscreen documents, so the
+  // page's own fetch is the save there.
+  'fetch-save': async ({ url, parts, name, key, byteLimit }) => {
+    if (GECKO) throw new Error("this browser can't fetch it outside the page");
+    const answer = await askWorker({ type: 'fetch-save', ...(parts ? { parts: [...parts] } : { url }), name, key, byteLimit });
+    downloadStarted(key, answer);
+    return answer;
+  },
   // A cancelled download never gets an end from the worker, so it stops being watched here. The
   // page cancels one it gave up waiting on too.
   'download:cancel': ({ key }) => {
@@ -787,7 +819,7 @@ async function onRequest(event) {
     if (!handler) throw new Error(`unknown request ${type}`);
     const body = payload ?? {};
     if (type.startsWith('storage:') && !validStorageRequest(type, body)) throw new Error('that storage request is not allowed');
-    if (type.startsWith('download') && !validDownloadRequest(type, body)) throw new Error('that download request is not allowed');
+    if (DOWNLOAD_TYPES.has(type) && !validDownloadRequest(type, body)) throw new Error('that download request is not allowed');
     if (type === 'update:check' && !(storageAccess.kind === 'facebook' && onlyKeys(body, []))) throw new Error('that update request is not allowed');
     if (type === 'tab:keep' && !(storageAccess.kind === 'facebook' && onlyKeys(body, ['keep']) && typeof body.keep === 'boolean')) throw new Error('that tab request is not allowed');
     if (type === 'badge:count' && !(storageAccess.kind === 'facebook' && onlyKeys(body, ['count']) && Number.isSafeInteger(body.count) && body.count >= 0)) throw new Error('that toolbar request is not allowed');
@@ -934,17 +966,19 @@ document.addEventListener(HELLO_MAIN, (event) => {
       () => forwardStorageChange(changes),
     );
   });
-  // The toolbar button, and how a download ended.
+  // The toolbar button, and how a download ended: complete, interrupted (the browser took the
+  // file and stopped), or failed (the extension's own fetch didn't get the file to the browser).
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === 'open-settings') toMain({ push: 'open-settings' });
     if (
       message?.type === 'download-state'
       && validDownloadKey(message.key)
-      && (message.state === 'complete' || message.state === 'interrupted')
+      && (message.state === 'complete' || message.state === 'interrupted' || message.state === 'failed')
     ) {
-      const error = message.state === 'interrupted' ? String(message.error ?? '').slice(0, 200) : undefined;
+      const error = message.state !== 'complete' ? String(message.error ?? '').slice(0, 200) : undefined;
+      const final = message.state === 'failed' && message.final === true;
       downloadEnded(message.key);
-      toMain({ push: 'download', data: { key: message.key, state: message.state, ...(error ? { error } : {}) } });
+      toMain({ push: 'download', data: { key: message.key, state: message.state, ...(error ? { error } : {}), ...(final ? { final } : {}) } });
     }
     if (message?.type === 'storage-error') {
       toMain({

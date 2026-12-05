@@ -25,10 +25,16 @@ const deferred = () => {
 // error status), { body } (that text as the answer), { stallBody } (the body's reader), or a
 // function of the fetch options that gives one of those. alarmSet false stands for the update alarm Chrome dropped.
 // discardError: what tabs.update throws when it's given autoDiscardable (a browser without it).
-function worker({ version = '0.0.4', saved = {}, session = {}, release = null, tabs = {}, writeError = null, readError = null, badgeError = null, alarmSet = true, items = new Map(), finishes = 'in_progress', scheme = 'chrome-extension', discardError = null, gone = [], hold = null } = {}) {
+// offscreen false stands for a browser with no offscreen documents (Firefox), and fbcdn false for
+// an extension that doesn't hold Facebook's file server. offscreenStart: the document's answer
+// to a start.
+function worker({ version = '0.0.4', saved = {}, session = {}, release = null, tabs = {}, writeError = null, readError = null, badgeError = null, alarmSet = true, items = new Map(), finishes = 'in_progress', scheme = 'chrome-extension', discardError = null, gone = [], hold = null, offscreen = true, fbcdn = true, offscreenStart = () => ({ ok: true }) } = {}) {
   const data = structuredClone(saved);
-  // badge: the button everywhere; tabButton: [tabId, badge or title] for one tab.
-  const calls = { fetch: 0, badge: [], tabButton: [], alarms: [], created: [], activated: [], reloaded: [], sent: [], downloads: [], told: [], cancelled: [], erased: [], discardable: [], tabColor: [] };
+  // badge: the button everywhere; tabButton: [tabId, badge or title] for one tab. toOffscreen:
+  // the worker's messages to the offscreen document; opened and closed: that document's.
+  const calls = { fetch: 0, badge: [], tabButton: [], alarms: [], created: [], activated: [], reloaded: [], sent: [], downloads: [], told: [], cancelled: [], erased: [], discardable: [], tabColor: [], toOffscreen: [], opened: [], closed: 0, permissions: [] };
+  // The offscreen document: whether it's open, and the jobs it holds.
+  const shown = { open: false, jobs: new Set() };
   const listeners = { updated: [], downloadChanged: [], messages: [], storageChanged: [], removed: [], alarm: [], installed: [], startup: [] };
   const tellStorage = (changes) => queueMicrotask(() => (
     listeners.storageChanged.forEach((listener) => listener(changes, 'local'))
@@ -37,6 +43,45 @@ function worker({ version = '0.0.4', saved = {}, session = {}, release = null, t
     runtime: {
       id: 'hfw', getManifest: () => ({ version }), getURL: (path) => `${scheme}://hfw/${path}`, onMessage: { addListener: (fn) => listeners.messages.push(fn) },
       onInstalled: { addListener: (fn) => listeners.installed.push(fn) }, onStartup: { addListener: (fn) => listeners.startup.push(fn) },
+      // Reaches every extension page, which here is the offscreen document alone.
+      sendMessage: async (message) => {
+        calls.toOffscreen.push(structuredClone(message));
+        if (!shown.open) throw new Error('Could not establish connection. Receiving end does not exist.');
+        if (message.type === 'start') {
+          const answer = offscreenStart(message);
+          if (answer?.ok) shown.jobs.add(message.job);
+          return answer;
+        }
+        if (message.type === 'stop') {
+          shown.jobs.delete(message.job);
+          return { ok: true, remaining: shown.jobs.size };
+        }
+        return undefined;
+      },
+      ...(offscreen ? {
+        getContexts: async ({ contextTypes, documentUrls }) => (
+          shown.open && contextTypes.includes('OFFSCREEN_DOCUMENT') && documentUrls.includes(`${scheme}://hfw/offscreen.html`)
+            ? [{ contextType: 'OFFSCREEN_DOCUMENT', documentUrl: `${scheme}://hfw/offscreen.html` }] : []
+        ),
+      } : {}),
+    },
+    ...(offscreen ? {
+      offscreen: {
+        createDocument: async (options) => {
+          calls.opened.push(structuredClone(options));
+          if (shown.open) throw new Error('Only a single offscreen document may be created.');
+          shown.open = true;
+        },
+        closeDocument: async () => {
+          if (!shown.open) throw new Error('No current offscreen document.');
+          calls.closed++;
+          shown.open = false;
+          shown.jobs.clear();
+        },
+      },
+    } : {}),
+    permissions: {
+      contains: async ({ origins }) => (calls.permissions.push(origins), fbcdn && JSON.stringify(origins) === '["https://*.fbcdn.net/*"]'),
     },
     storage: { local: {
       get: async (keys) => {
@@ -169,7 +214,7 @@ function worker({ version = '0.0.4', saved = {}, session = {}, release = null, t
     console,
   });
   vm.runInContext(SOURCE, context);
-  return { context, chrome, data, calls, listeners, session, items, end, setRelease: (next) => { answer = next; } };
+  return { context, chrome, data, calls, listeners, session, items, end, offscreenDocument: shown, setRelease: (next) => { answer = next; } };
 }
 
 const MINUTE = 60 * 1000;
@@ -561,6 +606,178 @@ test('a download whose id the worker never wrote down ends right whether its pag
   assert.deepEqual(current.calls.erased.at(-1), [23, 'complete']);
   assert.equal(current.calls.told.length, 2, 'a closed page hears nothing');
   assert.deepEqual(recordsOf(session), {});
+});
+
+// A save the extension fetches itself (Chrome): a JPEG's address, or a video's picture and sound.
+const PHOTO_ADDRESS = 'https://scontent.xx.fbcdn.net/v/a.jpg?stp=dst-jpg';
+const PICTURE = 'https://video.xx.fbcdn.net/v/p.mp4';
+const SOUND = 'https://video.xx.fbcdn.net/v/s.mp4';
+const fetchPhoto = (key = KEY, url = PHOTO_ADDRESS) => ({ type: 'fetch-save', url, name: 'Pat photo.jpg', key, byteLimit: 750e6 });
+const fetchVideo = (key = KEY, parts = [PICTURE, SOUND]) => ({ type: 'fetch-save', parts, name: 'Pat video 1234 720p.mp4', key, byteLimit: 750e6 });
+// The offscreen document, as Chrome describes the sender of its reports.
+const offscreenPage = { id: 'hfw', url: 'chrome-extension://hfw/offscreen.html', origin: 'chrome-extension://hfw' };
+const OWN_BLOB = 'blob:chrome-extension://hfw/5d3e1c2b-8a4f-4b6e-9c0d-1e2f3a4b5c6d';
+const startsOf = (calls) => calls.toOffscreen.filter((message) => message.type === 'start');
+const stopsOf = (calls) => calls.toOffscreen.filter((message) => message.type === 'stop').map((message) => message.job);
+const settled = async () => {
+  for (let i = 0; i < 10; i++) await settle();
+};
+
+test("a page's fetch-save takes only Facebook's file server addresses, never a blob: or data: one", async () => {
+  const current = worker({ tabs: { 1: true } });
+  // A page of its own for each address, so the eight-a-window allowance doesn't answer first.
+  let page = 10;
+  for (const url of [
+    'https://example.com/a.jpg',
+    'http://scontent.xx.fbcdn.net/v/a.jpg',
+    'https://scontent.xx.fbcdn.net.example.com/v/a.jpg',
+    OWN_BLOB,
+    'blob:https://www.facebook.com/5d3e1c2b-8a4f-4b6e-9c0d-1e2f3a4b5c6d',
+    'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+  ]) {
+    assert.deepEqual(await answerOf(current, fetchPhoto(KEY, url), topFrame(page)), { ok: false, error: 'that address is not a Facebook file' }, url);
+    assert.deepEqual(await answerOf(current, fetchVideo(KEY, [PICTURE, url]), topFrame(page++)), { ok: false, error: 'that address is not a Facebook file' }, url);
+  }
+  // Shapes no save has: a name that isn't the file's kind, more than a picture and a sound, a
+  // limit past the largest, an address and parts at once, or anything extra.
+  for (const message of [
+    { ...fetchPhoto(), name: 'Pat photo.png' },
+    { ...fetchVideo(), name: 'Pat video.jpg' },
+    fetchVideo(KEY, [PICTURE, SOUND, SOUND]),
+    fetchVideo(KEY, []),
+    { ...fetchPhoto(), byteLimit: 750e6 + 1 },
+    { ...fetchPhoto(), byteLimit: 0 },
+    { ...fetchPhoto(), parts: [PICTURE] },
+    { ...fetchPhoto(), href: OWN_BLOB },
+    { ...fetchPhoto(), key: 'short' },
+  ]) {
+    assert.deepEqual(await answerOf(current, message), { ok: false, error: 'that extension request is not allowed' }, JSON.stringify(message));
+  }
+  assert.deepEqual([current.calls.opened, current.calls.toOffscreen, current.calls.downloads], [[], [], []]);
+  assert.deepEqual(recordsOf(current.session), {});
+
+  // The real thing starts.
+  assert.deepEqual(await answerOf(current, fetchPhoto()), { ok: true, result: { state: 'fetching' } });
+  assert.equal(startsOf(current.calls).length, 1);
+});
+
+test('a fetch-save runs in one offscreen document, and the browser saves the blob: address that document hands back', async () => {
+  const current = worker({ tabs: { 1: true } });
+  assert.deepEqual(await answerOf(current, fetchPhoto()), { ok: true, result: { state: 'fetching' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(current.calls.permissions)), [['https://*.fbcdn.net/*']]);
+  assert.deepEqual(current.calls.opened.map(({ url, reasons }) => [url, reasons]), [['offscreen.html', ['BLOBS']]]);
+  const [photo] = startsOf(current.calls);
+  assert.deepEqual({ ...photo, job: typeof photo.job }, { target: 'hushfacebook-web:offscreen', type: 'start', job: 'string', url: PHOTO_ADDRESS, byteLimit: 750e6 });
+  const record = recordsOf(current.session)[KEY];
+  assert.deepEqual([record.tab, record.document, record.job, record.url, record.id], [1, 'document-1', photo.job, undefined, undefined]);
+
+  // A second save shares the open document, and the same key asked again starts nothing.
+  assert.deepEqual(await answerOf(current, fetchVideo(OTHER_KEY)), { ok: true, result: { state: 'fetching' } });
+  assert.deepEqual(await answerOf(current, fetchPhoto()), { ok: true, result: { state: 'fetching' } });
+  assert.equal(current.calls.opened.length, 1, 'never a second document');
+  const starts = startsOf(current.calls);
+  assert.equal(starts.length, 2);
+  assert.deepEqual(starts[1].parts, [PICTURE, SOUND]);
+  assert.equal((await answerOf(current, fetchPhoto(), topFrame(2))).ok, false, "another page can't take up a key it didn't make");
+
+  // Only the document can say the file is ready, and only with this extension's own blob: address.
+  for (const sender of [topFrame(), { ...offscreenPage, url: 'chrome-extension://hfw/popup.html' }, { ...offscreenPage, id: 'another' }, { id: 'hfw', url: 'https://www.facebook.com/' }]) {
+    await ask(current, { type: 'offscreen:done', job: photo.job, href: OWN_BLOB }, sender);
+  }
+  for (const href of [PHOTO_ADDRESS, 'blob:https://www.facebook.com/5d3e1c2b-8a4f-4b6e-9c0d-1e2f3a4b5c6d', 'blob:chrome-extension://another/5d3e1c2b', 'data:image/jpeg;base64,AAAA']) {
+    assert.equal((await answerOf(current, { type: 'offscreen:done', job: photo.job, href }, offscreenPage)).ok, false, href);
+  }
+  assert.deepEqual(current.calls.downloads, []);
+
+  assert.deepEqual(await answerOf(current, { type: 'offscreen:done', job: photo.job, href: OWN_BLOB }, offscreenPage), { ok: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(current.calls.downloads)), [{ url: OWN_BLOB, filename: 'Pat photo.jpg', saveAs: false, conflictAction: 'uniquify' }]);
+  assert.equal(recordsOf(current.session)[KEY].id, 7);
+  assert.deepEqual(await answerOf(current, fetchPhoto()), { ok: true, result: { id: 7, state: 'in_progress' } }, 'asked again, the page hears about the download');
+
+  // The download ends: its page hears, and the document lets go of the file. It closes once the
+  // other save is over too.
+  current.end(7, 'complete');
+  await settled();
+  assert.deepEqual(current.calls.told.map(([tab, message]) => [tab, message]), [[1, { type: 'download-state', key: KEY, state: 'complete' }]]);
+  assert.deepEqual(stopsOf(current.calls), [photo.job]);
+  assert.equal(current.calls.closed, 0, 'the video is still being fetched');
+  await answerOf(current, { type: 'offscreen:done', job: starts[1].job, href: `${OWN_BLOB}0` }, offscreenPage);
+  current.end(8, 'complete');
+  await settled();
+  assert.deepEqual(stopsOf(current.calls), [photo.job, starts[1].job]);
+  assert.equal(current.calls.closed, 1);
+  assert.deepEqual(recordsOf(current.session), {});
+});
+
+test('cancelling a fetch-save stops the offscreen fetch, or the download once the browser has it', async () => {
+  const current = worker({ tabs: { 1: true } });
+  await answerOf(current, fetchPhoto());
+  const [first] = startsOf(current.calls);
+  assert.deepEqual(await answerOf(current, { type: 'download:cancel', key: KEY }, topFrame(2)), { ok: true, result: { cancelled: false } }, 'only its own page');
+  assert.deepEqual(await answerOf(current, { type: 'download:cancel', key: KEY }), { ok: true, result: { cancelled: true } });
+  await settled();
+  assert.deepEqual(stopsOf(current.calls), [first.job]);
+  assert.equal(current.calls.closed, 1);
+  // The file arriving after the cancel is let go of, and never saved.
+  await answerOf(current, { type: 'offscreen:done', job: first.job, href: OWN_BLOB }, offscreenPage);
+  await settled();
+  assert.deepEqual(current.calls.downloads, []);
+
+  await answerOf(current, fetchPhoto());
+  const second = startsOf(current.calls)[1];
+  assert.equal(current.calls.opened.length, 2, 'opened again for the next save');
+  await answerOf(current, { type: 'offscreen:done', job: second.job, href: OWN_BLOB }, offscreenPage);
+  assert.deepEqual(await answerOf(current, { type: 'download:cancel', key: KEY }), { ok: true, result: { cancelled: true } });
+  await settled();
+  assert.deepEqual(current.calls.cancelled, [7]);
+  assert.ok(stopsOf(current.calls).includes(second.job));
+  assert.deepEqual(current.calls.told, [], 'a page that cancelled already knows');
+  assert.deepEqual(recordsOf(current.session), {});
+});
+
+test('a fetch-save that fails tells its page, final when the page would fail the same way, and a closed page stops it', async () => {
+  const current = worker({ tabs: { 1: true } });
+  await answerOf(current, fetchVideo());
+  await answerOf(current, fetchPhoto(OTHER_KEY));
+  const [video, photo] = startsOf(current.calls);
+  assert.deepEqual(await answerOf(current, { type: 'offscreen:failed', job: video.job, error: 'it went past the transfer limit. Try a lower quality', final: true }, offscreenPage), { ok: true });
+  assert.deepEqual(await answerOf(current, { type: 'offscreen:failed', job: photo.job, error: 'the server answered 403' }, offscreenPage), { ok: true });
+  await settled();
+  assert.deepEqual(current.calls.told.map(([tab, message, options]) => [tab, message, options]), [
+    [1, { type: 'download-state', key: KEY, state: 'failed', error: 'it went past the transfer limit. Try a lower quality', final: true }, { documentId: 'document-1' }],
+    [1, { type: 'download-state', key: OTHER_KEY, state: 'failed', error: 'the server answered 403' }, { documentId: 'document-1' }],
+  ]);
+  assert.deepEqual(recordsOf(current.session), {});
+
+  await answerOf(current, fetchPhoto());
+  const third = startsOf(current.calls)[2];
+  current.listeners.removed.forEach((fn) => fn(1));
+  await settled();
+  assert.ok(stopsOf(current.calls).includes(third.job), 'nothing left to save it for');
+  assert.deepEqual(recordsOf(current.session), {});
+});
+
+test("without offscreen documents (Firefox), Facebook's file server or a document that starts, a fetch-save is refused and leaves nothing behind", async () => {
+  const firefox = worker({ tabs: { 1: true }, offscreen: false, scheme: 'moz-extension' });
+  assert.equal((await answerOf(firefox, fetchPhoto())).ok, false);
+  const unpermitted = worker({ tabs: { 1: true }, fbcdn: false });
+  assert.equal((await answerOf(unpermitted, fetchPhoto())).ok, false);
+  assert.deepEqual(unpermitted.calls.opened, []);
+  const broken = worker({ tabs: { 1: true }, offscreenStart: () => undefined });
+  assert.equal((await answerOf(broken, fetchPhoto())).ok, false);
+  for (const current of [firefox, unpermitted, broken]) assert.deepEqual(recordsOf(current.session), {});
+  await settled();
+  assert.equal(broken.calls.closed, 1, 'the document that never started closes');
+});
+
+test('fetch-saves and downloads share the eight a window each page gets', async () => {
+  const current = worker();
+  const key = (n) => `key-${String(n).padStart(4, '0')}`;
+  const saving = await Promise.all(Array.from({ length: 8 }, (_, n) => ask(current, n % 2 ? fetchPhoto(key(n)) : photoDownload(key(n)))));
+  for (const answer of saving) assert.equal(answer.ok, true);
+  const ninth = await ask(current, fetchPhoto(key(8)));
+  assert.match(ninth.error, /too many extension requests/);
+  assert.equal(startsOf(current.calls).length, 4);
 });
 
 test('only the page that started a download can cancel it, and cancelling calls the browser', async () => {

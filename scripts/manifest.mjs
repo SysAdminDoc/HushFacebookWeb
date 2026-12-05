@@ -43,7 +43,11 @@ export function extensionManifest(pkg, { browser = 'chrome' } = {}) {
     background: firefox ? { scripts: ['background.js'] } : { service_worker: 'background.js' },
     // activeTab: the toolbar button sees which tab it was clicked on, and nothing more.
     // alarms: the release check's schedule and the toolbar button's wait for a reloaded tab.
-    permissions: ['storage', 'downloads', 'activeTab', 'alarms'],
+    // Chrome's offscreen and fbcdn.net: a saved photo or video is fetched from Facebook's file
+    // server outside Facebook's page (extension/offscreen.js). Firefox has no offscreen
+    // documents, so there the page fetches it as before.
+    permissions: ['storage', 'downloads', 'activeTab', 'alarms', ...(firefox ? [] : ['offscreen'])],
+    ...(firefox ? {} : { host_permissions: ['https://*.fbcdn.net/*'] }),
     content_scripts: [...scripts(FACEBOOK, false), ...scripts(GAMES, true)],
   };
 }

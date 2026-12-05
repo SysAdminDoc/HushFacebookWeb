@@ -51,7 +51,10 @@ const parts = {
   'background.js': notice + await bundle('src/core/watched.js', { globalName: 'HfwWatched' }) + await bundle('src/core/seen.js', { globalName: 'HfwSeen' }) + await readFile(new URL('extension/background.js', root), 'utf8'),
   'manifest.json': `${JSON.stringify(extensionManifest(pkg), null, 2)}\n`,
 };
+// Chrome alone fetches saves outside the page, in an offscreen document (Firefox has none).
 const firefoxParts = { ...parts, 'manifest.json': `${JSON.stringify(extensionManifest(pkg, { browser: 'firefox' }), null, 2)}\n` };
+parts['offscreen.js'] = await bundle('extension/offscreen.js', { banner: notice, target: 'extension' });
+parts['offscreen.html'] = await readFile(new URL('extension/offscreen.html', root), 'utf8');
 for (const [dir, files] of [[unpacked, parts], [firefox, firefoxParts]]) {
   for (const [name, text] of Object.entries(files)) await writeFile(new URL(name, dir), text);
   for (const icon of await readdir(new URL('assets/icons/', root))) {

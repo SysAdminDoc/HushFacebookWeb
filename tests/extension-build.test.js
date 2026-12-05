@@ -11,8 +11,9 @@ test('the manifest runs the isolated half first, the page half in MAIN, at docum
   const manifest = extensionManifest({ version: '1.2.3' });
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.version, '1.2.3');
-  assert.deepEqual(manifest.permissions, ['storage', 'downloads', 'activeTab', 'alarms']);
-  assert.equal(manifest.host_permissions, undefined, 'no host permissions beyond the content scripts');
+  // offscreen and fbcdn.net: saved photos and videos are fetched outside Facebook's page.
+  assert.deepEqual(manifest.permissions, ['storage', 'downloads', 'activeTab', 'alarms', 'offscreen']);
+  assert.deepEqual(manifest.host_permissions, ['https://*.fbcdn.net/*'], "Facebook's file server and nothing else");
   const [isolated, main, gameIsolated, gameMain] = manifest.content_scripts;
   assert.deepEqual(isolated.matches, ['https://www.facebook.com/*', 'https://web.facebook.com/*']);
   assert.deepEqual([isolated.js, isolated.world], [['isolated.js'], undefined]);
@@ -22,7 +23,7 @@ test('the manifest runs the isolated half first, the page half in MAIN, at docum
   for (const entry of manifest.content_scripts) assert.equal(entry.run_at, 'document_start');
 });
 
-test('the Firefox manifest runs the same scripts from an event page under a fixed add-on id', () => {
+test('the Firefox manifest runs the same scripts from an event page under a fixed add-on id, with no offscreen fetch', () => {
   const chrome = extensionManifest({ version: '1.2.3' });
   const firefox = extensionManifest({ version: '1.2.3' }, { browser: 'firefox' });
   assert.deepEqual(firefox.background, { scripts: ['background.js'] });
@@ -30,9 +31,12 @@ test('the Firefox manifest runs the same scripts from an event page under a fixe
   assert.deepEqual(firefox.browser_specific_settings.gecko, {
     id: 'hushfacebook-web@sysadmindoc.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] },
   });
+  // Firefox has no offscreen documents, so it asks for neither that nor Facebook's file server.
+  assert.deepEqual(firefox.permissions, ['storage', 'downloads', 'activeTab', 'alarms']);
+  assert.equal(Object.hasOwn(firefox, 'host_permissions'), false);
   const shared = (manifest) => {
     const rest = { ...manifest };
-    for (const key of ['background', 'minimum_chrome_version', 'browser_specific_settings']) delete rest[key];
+    for (const key of ['background', 'minimum_chrome_version', 'browser_specific_settings', 'permissions', 'host_permissions']) delete rest[key];
     return rest;
   };
   assert.deepEqual(shared(firefox), shared(chrome));

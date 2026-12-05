@@ -34,6 +34,8 @@ const VALUE_MAX_BYTES = 1024 * 1024;
 const REQUEST_RATE_WINDOW = 10000;
 const REQUESTS_PER_WINDOW = 120;
 const DOWNLOADS_PER_WINDOW = 8;
+// MAX_JOIN_BYTES in src/core/media-fetch.js: the most a fetch-save may transfer.
+const FETCH_SAVE_MAX_BYTES = 750e6;
 const SAFE_FIELD = /^(?!__proto__$|prototype$|constructor$)[A-Za-z][A-Za-z0-9._-]{0,127}$/;
 const MIGRATION_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 let storageMutationTail = Promise.resolve();
@@ -96,7 +98,7 @@ function senderAllowedNow(sender, type, now = Date.now()) {
   }
   if (senderRates.size > 128) senderRates.delete(senderRates.keys().next().value);
   return takeRate(rate.requests, REQUESTS_PER_WINDOW, now)
-    && (type !== 'download' || takeRate(rate.downloads, DOWNLOADS_PER_WINDOW, now));
+    && ((type !== 'download' && type !== 'fetch-save') || takeRate(rate.downloads, DOWNLOADS_PER_WINDOW, now));
 }
 
 function onlyKeys(value, names) {
@@ -195,6 +197,23 @@ function validWorkerRequest(message) {
   }
   if (message.type === 'download:cancel') {
     return onlyKeys(message, ['type', 'key']) && typeof message.key === 'string' && DOWNLOAD_KEY.test(message.key);
+  }
+  // A JPEG's address, or a video's picture and sound to join. The addresses are checked as a
+  // download's are when the save starts (fetchSave).
+  if (message.type === 'fetch-save') {
+    const address = (url) => typeof url === 'string' && url.length > 0 && url.length <= 8192;
+    const parts = Object.hasOwn(message, 'parts');
+    return onlyKeys(message, ['type', 'url', 'parts', 'name', 'key', 'byteLimit'])
+      && (parts
+        ? !Object.hasOwn(message, 'url') && Array.isArray(message.parts) && message.parts.length >= 1 && message.parts.length <= 2 && message.parts.every(address)
+        : address(message.url))
+      && validFilename(message.name)
+      && (parts ? /\.mp4$/i : /\.jpg$/i).test(message.name)
+      && typeof message.key === 'string'
+      && DOWNLOAD_KEY.test(message.key)
+      && Number.isSafeInteger(message.byteLimit)
+      && message.byteLimit >= 1
+      && message.byteLimit <= FETCH_SAVE_MAX_BYTES;
   }
   return false;
 }
@@ -1256,14 +1275,16 @@ async function save({ url, name, key }, sender) {
   });
 }
 
-// Only the page that started a download can cancel it.
+// Only the page that started a download can cancel it. A fetch-save still fetching stops there,
+// and one the browser has stops both its download and the file the offscreen document holds.
 function cancelSave({ key }, sender) {
   return changeDownloads(async (records) => {
     const record = records[key];
     if (!record || !ownedBy(record, sender)) return { cancelled: false };
     delete records[key];
-    const id = record.id ?? await startedFor(record, records);
-    if (id === undefined) return { cancelled: false };
+    if (fetchRecord(record)) stopJob(record.job);
+    const id = record.id ?? (record.url === undefined ? undefined : await startedFor(record, records));
+    if (id === undefined) return { cancelled: fetchRecord(record) };
     await chrome.downloads.cancel(id).catch(() => {});
     unlist(record, id);
     return { cancelled: true };
@@ -1286,6 +1307,8 @@ chrome.downloads.onChanged.addListener((delta) => {
     if (record.id === undefined && tab !== null) records[key] = { ...record, id: delta.id, ended: error ? { state, error } : { state } };
     else delete records[key];
     unlist(record, delta.id);
+    // The browser has the whole file now, or never will, so the offscreen copy can go.
+    if (fetchRecord(record)) stopJob(record.job);
     // A private window closed while it saved: only the list was left to tidy.
     if (tab === null) return;
     const message = { type: 'download-state', key, state };
@@ -1294,6 +1317,176 @@ chrome.downloads.onChanged.addListener((delta) => {
     chrome.tabs.sendMessage(tab, message, document ? { documentId: document } : { frameId: 0 }).catch(() => {});
   }).catch(() => {});
 });
+
+// The extension's own fetch (Chrome). A photo, or a video's picture and sound, is fetched in an
+// offscreen document rather than in Facebook's page, so Facebook's scripts never see a second
+// fetch. The document cleans the JPEG or joins the video and holds it at a blob: address, and
+// chrome.downloads saves that like any other download, under the same record, cancel and
+// private-window rules. Pages only ever send fbcdn.net addresses. The blob: one comes from the
+// offscreen document alone.
+//
+// The fetch can take minutes, longer than Chrome lets one answer keep a worker running, so the
+// page hears straight away that it started ({ state: 'fetching' }) and its end comes as a
+// download's does. The record { tab, document, source, name, job, at } takes the blob: address
+// as its url once the document has the file, and the download's id after that.
+const OFFSCREEN_PAGE = 'offscreen.html';
+const OFFSCREEN_TARGET = 'hushfacebook-web:offscreen';
+const FBCDN_ORIGINS = ['https://*.fbcdn.net/*'];
+const offscreenAddress = () => chrome.runtime.getURL(OFFSCREEN_PAGE);
+const fetchRecord = (record) => typeof record?.job === 'string';
+const toOffscreen = (message) => chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, ...message });
+
+// Opening, starting, stopping and closing the document go one at a time, so there's never more
+// than one and a close never lands between an open and its start.
+let offscreenTail = Promise.resolve();
+function offscreenTask(run) {
+  const next = offscreenTail.then(run);
+  offscreenTail = next.catch(() => {});
+  return next;
+}
+
+async function offscreenOpen() {
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [offscreenAddress()] });
+  return contexts.length > 0;
+}
+
+function startJob(job, source, byteLimit) {
+  return offscreenTask(async () => {
+    if (!(await offscreenOpen())) {
+      await chrome.offscreen.createDocument({
+        url: OFFSCREEN_PAGE,
+        reasons: ['BLOBS'],
+        justification: 'Fetches a saved photo or video and holds it while the browser downloads it.',
+      });
+    }
+    const start = { type: 'start', job, ...source, byteLimit };
+    let answer;
+    try {
+      answer = await toOffscreen(start);
+    } catch {
+      // A document that has only just opened may not be listening yet.
+      await pause(100);
+      answer = await toOffscreen(start);
+    }
+    if (answer?.ok !== true) throw new Error('the extension could not start the save');
+  });
+}
+
+// Drops a job (stopping its fetch, or letting go of its file) and closes the document once it
+// holds none. null only checks for that. Never waited on, so a records change can call it.
+function stopJob(job) {
+  offscreenTask(async () => {
+    if (!(await offscreenOpen())) return;
+    const answer = await toOffscreen({ type: 'stop', job }).catch(() => null);
+    if (answer?.ok === true && answer.remaining === 0) await chrome.offscreen.closeDocument();
+  }).catch(() => {});
+}
+
+function fetchSave({ url, parts, name, key, byteLimit }, sender) {
+  const urls = parts ?? [url];
+  if (!urls.every(savable)) return Promise.reject(new Error('that address is not a Facebook file'));
+  if (!validFilename(name)) return Promise.reject(new Error('that file name is not safe'));
+  // Firefox has no offscreen documents, and the page's own fetch is the save there.
+  if (!chrome.offscreen?.createDocument || !chrome.runtime.getContexts) return Promise.reject(new Error("this browser can't fetch it outside the page"));
+  const source = JSON.stringify(urls);
+  const secret = sender.tab.incognito === true;
+  return changeDownloads(async (records, persist) => {
+    let record = records[key];
+    if (record && (!fetchRecord(record) || !ownedBy(record, sender) || record.source !== source)) throw new Error('that download belongs to another page');
+    if (record?.ended) {
+      delete records[key];
+      stopJob(record.job);
+      return { id: record.id, ...record.ended };
+    }
+    if (record?.id !== undefined) {
+      const answer = await downloadState(record.id);
+      if (answer.state !== 'in_progress') {
+        delete records[key];
+        unlist(record, record.id);
+        stopJob(record.job);
+      }
+      return answer;
+    }
+    // The same page asking again for a save that's already fetching.
+    if (record) return { state: 'fetching' };
+    if (!(await chrome.permissions.contains({ origins: FBCDN_ORIGINS }))) throw new Error("the extension can't fetch Facebook's files");
+    const job = crypto.randomUUID();
+    record = { tab: sender.tab.id, document: sender.documentId ?? null, source, name, job, at: Date.now(), ...(secret ? { secret: true } : {}) };
+    records[key] = record;
+    await persist();
+    try {
+      await startJob(job, parts ? { parts } : { url }, byteLimit);
+    } catch (error) {
+      delete records[key];
+      await persist();
+      stopJob(job);
+      throw error;
+    }
+    return { state: 'fetching' };
+  });
+}
+
+// Only the extension's own offscreen document reports here: a message with no tab, from this
+// extension, at that page's address. Pages can't send one (theirs have a tab), so the blob:
+// address a download uses comes from nowhere else.
+const fromOffscreen = (sender) => sender?.id === chrome.runtime.id && sender.url === offscreenAddress();
+
+function tellFetchEnded(record, key, message) {
+  if (record.tab === null) return;
+  chrome.tabs.sendMessage(record.tab, { type: 'download-state', key, ...message }, record.document ? { documentId: record.document } : { frameId: 0 }).catch(() => {});
+}
+
+function offscreenReport(message) {
+  if (message?.type === 'offscreen:idle') {
+    stopJob(null);
+    return Promise.resolve();
+  }
+  if (!isStorageRecord(message) || typeof message.job !== 'string' || message.job.length > 64) return null;
+  const keyOf = (records) => Object.keys(records).find((name) => records[name].job === message.job);
+  if (message.type === 'offscreen:failed') {
+    return changeDownloads(async (records) => {
+      stopJob(message.job);
+      const key = keyOf(records);
+      if (!key) return;
+      const record = records[key];
+      delete records[key];
+      const error = String(message.error || 'the download stopped').slice(0, 200);
+      tellFetchEnded(record, key, { state: 'failed', error, ...(message.final === true ? { final: true } : {}) });
+    });
+  }
+  if (message.type !== 'offscreen:done') return null;
+  const { href } = message;
+  if (typeof href !== 'string' || href.length > 512 || !href.startsWith(`blob:${chrome.runtime.getURL('')}`)) {
+    return Promise.reject(new Error("that file is not the extension's"));
+  }
+  return changeDownloads(async (records, persist) => {
+    const key = keyOf(records);
+    const record = key ? records[key] : null;
+    // Cancelled, or its page closed, while it was fetched.
+    if (!record) {
+      stopJob(message.job);
+      return;
+    }
+    if (record.url !== undefined) return;
+    record.url = href;
+    await persist();
+    try {
+      record.id = await chrome.downloads.download({ url: href, filename: record.name, saveAs: false, conflictAction: 'uniquify' });
+    } catch (error) {
+      delete records[key];
+      stopJob(record.job);
+      tellFetchEnded(record, key, { state: 'failed', error: String(error?.message ?? error).slice(0, 200) });
+      return;
+    }
+    // It can end before this records the id, and then onChanged finds no record to tell.
+    const answer = await downloadState(record.id);
+    if (answer.state === 'in_progress') return;
+    delete records[key];
+    unlist(record, record.id);
+    stopJob(record.job);
+    tellFetchEnded(record, key, { state: answer.state, ...(answer.error ? { error: answer.error } : {}) });
+  });
+}
 
 const tellTab = (tabId) => chrome.tabs.sendMessage(tabId, { type: 'open-settings' }, { frameId: 0 });
 
@@ -1435,6 +1628,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     for (const key of Object.keys(records)) {
       const record = records[key];
       if (record.tab !== tabId) continue;
+      // A fetch-save still fetching has no page left to save for, so it stops.
+      if (fetchRecord(record) && record.url === undefined) {
+        delete records[key];
+        stopJob(record.job);
+        continue;
+      }
       // A private window's download still going stays, with no page to tell, so it comes off
       // the list when it ends. So does one whose id was never written down (recordFor).
       if (record.secret && !GECKO && !record.ended) records[key] = { ...record, tab: null, document: null };
@@ -1780,7 +1979,12 @@ const leavingTopFrame = (sender, message) => (
 // Only Facebook's top frame talks to the worker, with a known request shape, at a bounded rate.
 // The isolated script checks the same things first; this holds even if a page gets past it.
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (!sender?.tab) return false;
+  if (!sender?.tab) {
+    const task = fromOffscreen(sender) ? offscreenReport(message) : null;
+    if (!task) return false;
+    task.then(() => respond({ ok: true }), (error) => respond({ ok: false, error: String(error?.message ?? error) }));
+    return true;
+  }
   if (!trustedSender(sender) && !leavingTopFrame(sender, message)) {
     respond({ ok: false, error: 'that page cannot ask the extension for this' });
     return false;
@@ -1797,6 +2001,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     ? save(message, sender)
     : message?.type === 'download:cancel'
       ? cancelSave(message, sender)
+    : message?.type === 'fetch-save'
+      ? fetchSave(message, sender)
     : message?.type === 'storage:mutate'
       ? mutateStorage(message)
       : message?.type === 'storage:migrate'
