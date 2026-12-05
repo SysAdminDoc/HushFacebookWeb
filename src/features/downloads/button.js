@@ -17,6 +17,17 @@
 // The buttons sit in the media's top right corner, below any of Facebook's own buttons there. A
 // reel's Pause, Unmute and More options take that corner, 20 to 40 px down (live 2026-10-22, in a
 // box 8 levels above the video), and Download used to cover them.
+//
+// The button is fixed to the screen, so it has to follow its media. Scrolls and resizes move it at
+// once, and while it's up, where the media is gets looked at every FOLLOW_EVERY ms as well:
+// Facebook moves posts without either (a photo above loads and grows, See more opens a post, a
+// comment box opens, the feed is drawn again), and the button stayed where the media had been,
+// over another post, until the pointer moved (#21). Media that left the page takes it away, and so
+// does its box leaving the page, so the next one is built and labelled afresh, not shown empty.
+// The mouse wheel or a finger scrolling the page hands a button the keyboard brought up back to
+// the pointer: Escape closing the photo viewer is a key, and Facebook then gives focus back to the
+// photo's link in the feed, which held the button at the screen's edge and kept it off every other
+// photo until a click.
 
 import { t } from '../../core/i18n.js';
 import { uiTokens } from '../../ui/styles.js';
@@ -33,6 +44,7 @@ const CORNER_BAND = 80;
 const CORNER_WIDTH = 200;
 const CORNER_LEVELS = 9;
 export const DOWNLOAD_ICON = 'M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14';
+const FOLLOW_EVERY = 100; // ms between looks at where the media the button is up on is now
 
 const CSS = `
 :host { all: initial; ${uiTokens} color-scheme: dark; }
@@ -208,6 +220,11 @@ function groupFor(doc) {
     onPointer() {
       group.keyboard = false;
     },
+    // The wheel or a finger scrolled the page: the pointer has the buttons now.
+    onScrollInput() {
+      group.keyboard = false;
+      for (const member of group.members) member.release();
+    },
     // After every button has had its say about the element focus reached. Coming up from below
     // with Shift+Tab, focus goes to the last button first, so going back visits them in reverse.
     // Only the focus that Shift+Tab gave: one the page moves later isn't coming up from below.
@@ -223,6 +240,8 @@ function groupFor(doc) {
   doc.addEventListener('keydown', group.onKey, true);
   doc.addEventListener('pointerdown', group.onPointer, true);
   doc.addEventListener('focusin', group.onFocusIn);
+  doc.addEventListener('wheel', group.onScrollInput, { capture: true, passive: true });
+  doc.addEventListener('touchmove', group.onScrollInput, { capture: true, passive: true });
   groups.set(doc, group);
   return group;
 }
@@ -233,6 +252,8 @@ function leaveGroup(doc, group, member) {
   doc.removeEventListener('keydown', group.onKey, true);
   doc.removeEventListener('pointerdown', group.onPointer, true);
   doc.removeEventListener('focusin', group.onFocusIn);
+  doc.removeEventListener('wheel', group.onScrollInput, { capture: true });
+  doc.removeEventListener('touchmove', group.onScrollInput, { capture: true });
   groups.delete(doc);
 }
 
@@ -319,6 +340,9 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
   let around = [];
   // find() is asked again for the media the button is on, as recheck() wants.
   let stale = false;
+  // The next look at where the media is, and where it was when the button was last placed.
+  let follow = null;
+  let placed = '';
   const group = groupFor(doc);
   const member = {
     row,
@@ -336,11 +360,22 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
     // The media this button is up on, or null.
     over: () => (button && !button.hidden && host?.isConnected ? current : null),
     place: () => place(),
+    // Let go of the element keyboard focus reached: the button stays or goes with its media as
+    // the pointer's does.
+    release() {
+      if (!anchor) return;
+      anchor = null;
+      around = [];
+      win.requestAnimationFrame(place);
+    },
   };
   group.members.add(member);
 
   function mount() {
     if (host?.isConnected) return;
+    // Something took the box out of the page: what the old button was up on goes with it, so the
+    // new one is looked up and labelled again rather than shown empty on the same media.
+    if (host) hide();
     host = doc.createElement('div');
     host.setAttribute('data-hushfacebook-web', name);
     host.setAttribute(FLOATING, '');
@@ -370,6 +405,7 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
 
   function hide() {
     clearTimeout(hideTimer);
+    stopFollowing();
     const was = Boolean(button && !button.hidden);
     current = null;
     found = null;
@@ -447,6 +483,28 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
     const lowest = keep ? win.innerHeight - (others.filter((other) => other.row > row).length + 1) * ROW_HEIGHT : top;
     button.style.top = `${Math.max(Math.min(top, lowest), 0)}px`;
     button.style.right = `${Math.max(win.innerWidth - rect.right, 0) + EDGE}px`;
+    placed = spot(rect);
+    if (!button.hidden && follow === null) follow = win.setTimeout(followMedia, FOLLOW_EVERY);
+  }
+
+  const spot = (rect) => `${rect.left},${rect.top},${rect.right},${rect.bottom},${win.innerWidth},${win.innerHeight}`;
+
+  function stopFollowing() {
+    if (follow !== null) win.clearTimeout(follow);
+    follow = null;
+  }
+
+  // While the button is up: placed again when its media moved, gone when its box left the page.
+  // place() itself takes it away when the media left, unless keyboard focus holds it.
+  function followMedia() {
+    follow = null;
+    if (!button || button.hidden || !current) return;
+    if (!host?.isConnected) {
+      hide();
+      return;
+    }
+    if (!current.isConnected || spot(current.getBoundingClientRect()) !== placed) place();
+    else follow = win.setTimeout(followMedia, FOLLOW_EVERY);
   }
 
   // Keyboard focus reached element: the button comes up for its photo or video, or goes.
@@ -455,7 +513,7 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
     const media = mediaFor(element);
     // Still on the same photo or video, like the next control of one player: Tab steps onto
     // the button after the element focus reached first, not after every one.
-    if (media && media === current && anchor?.isConnected && !stale) return;
+    if (media && media === current && anchor?.isConnected && host?.isConnected && !stale) return;
     stale = false;
     const next = media ? lookUp(media) : null;
     if (!next) {
@@ -613,6 +671,7 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
       if (frame) win.cancelAnimationFrame(frame);
       frame = 0;
       clearTimeout(hideTimer);
+      stopFollowing();
       doc.removeEventListener('pointermove', onMove, { capture: true });
       doc.removeEventListener('focusin', onFocusIn, true);
       win.removeEventListener('scroll', onScroll, { capture: true });
