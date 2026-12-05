@@ -96,6 +96,7 @@ import downloadVideos from './downloads/download-videos.js';
 import downloadReels from './downloads/download-reels.js';
 import downloadStories from './downloads/download-stories.js';
 import downloadMenu from './downloads/download-menu.js';
+import exportLists from './downloads/export-lists.js';
 import downloadBesideShare from './downloads/download-beside-share.js';
 import forceDarkMode from './appearance/force-dark.js';
 import calmTheme from './appearance/theme.js';
@@ -123,7 +124,7 @@ import blockInstantGamesAds from './games/block-ads.js';
 export const features = [
   hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, hideReelsInFeed, hideStoriesTray, hideFriendRequestsColumn, hidePostBox, hidePostsByWords, hideSeenPosts, hideOldPosts, keepPostsHidden, hideRepeatPosts, hideAiPosts, keepPostDates, keepFeedPlace, loadAhead, showLoadProgress, hideFollowButtons, hideCounts, expandLongPosts,
   hideSponsoredReels, noWatchHistory, cleanUpReels, anonymousStories, stopStoryAdvance, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
-  commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
+  commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
   keepSpeed, keepVolume, holdForSpeed, pictureInPicture, frameStep, keepControls, videoQuality, rememberWatched, hideVideoSuggestions,
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, hideParts, widerFeed, screenshotMode,
   menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, blockInstantGamesAds,
