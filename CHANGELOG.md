@@ -6,6 +6,7 @@
 * The Download button stays with its photo or video when Facebook moves a post without you scrolling (#21). A photo loading above it, See more opening a post or a comment box opening used to leave the button where the media had been, sitting over some other post until you moved the mouse. After you close the photo viewer with Escape, scrolling hands the button back to the mouse too, so it comes up on the next photo you point at.
 * Downloads has a new Download beside Share switch (#21). It adds a Download button after Share under each post with a photo or video, and it saves the same file the floating Download button does. Facebook's row shows icons with no words these days, so the button does too, unless Share shows its word.
 * Downloads has a new Export lists switch (#21). Open the people and Pages you follow, your friends, your followers, your blocked list or your saved items, and a small bar comes up to save that list as a .txt or .csv file. Load all keeps scrolling the list for you until nothing new comes in. The switch's card links to each list, and a Following list at a "followings" address works as well.
+* Hide counts has two more choices, both off to start (#21). One takes the Like and React buttons off posts and the other takes them off comments. The rest of the row stays where it was.
 
 ## v0.0.56 (2026-11-30, unreleased)
 

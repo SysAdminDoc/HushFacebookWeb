@@ -17,8 +17,27 @@
 // its own box under the icon. The column is up to three levels above a button's parent, since Like
 // shares a box with React, and seven levels above the column is the box holding it and the reel's
 // one video. The next card down is drawn the same way before you get to it.
+//
+// Live 2026-11-30 on Home, the row is drawn with Facebook's own language-free markers inside the
+// buttons, and Like shares a box with React (an svg button) while Comment and Share get one each:
+//   <div><div><div role="button" aria-label="React with Like to Pat's post"><div><div><span><i ...></i></span>
+//       <div data-ad-rendering-role="like_button"></div></div></div></div>
+//     <div role="button" aria-label="React to Pat's post"><svg>...</svg></div></div>
+//   <div><div role="button" aria-label="Comment on Pat's post">... comment_button ...</div></div>
+//   <div><div role="button" aria-label="Share Pat's post">... share_button ...</div></div>
+//   <div><span role="toolbar" aria-label="See who reacted to this"><div role="button" aria-label="Like"><img ...></div></span></div></div>
+// The preview's buttons there are labelled with the reaction's name alone, no number, so a toolbar
+// of reaction pictures also counts when it sits beside a post's row of buttons (a reaction picker
+// that opens over the page is never inside a post's row).
+// A comment's own buttons, live 2026-11-30, are the other way round: Like is an svg thumb and React
+// an <i>, the two alone in a box of their own beside Downvote, Reply and the reactions button:
+//   <div><span><div><span><div><div role="button" aria-label="Like"><svg><title>Like</title>...</svg></div></div>
+//     <div role="button" aria-label="React"><i data-visualcompletion="css-img"></i></div></span></div></span></div>
+// The Like and React choices hide that box, so Comment, Share and Reply close up with no gap. They're
+// found by the pairing of icons in their box, never by the words.
 
 import { whenBodyReady } from '../../core/env.js';
+import { isComment } from '../../core/dom/posts.js';
 
 export const MARK = 'data-hfw-count';
 const DELAY = 150;
@@ -49,8 +68,20 @@ export const KINDS = [
   { kind: 'reel', option: 'reels', label: 'Hide counts on reels' },
 ];
 
+// The Like and React buttons, on a mark of their own. Off to start, so turning on Hide counts never
+// takes a button away by surprise.
+export const BUTTONS = 'data-hfw-react';
+export const BUTTON_KINDS = [
+  { kind: 'post', option: 'likePosts', label: 'Hide the Like and React buttons on posts' },
+  { kind: 'comment', option: 'likeComments', label: 'Hide the Like and React buttons on comments' },
+];
+const LIKE = '[data-ad-rendering-role="like_button"]';
+
 export function countsCss(get) {
-  const shown = KINDS.filter(({ option }) => get(`hideCounts.${option}`)).map(({ kind }) => `[${MARK}="${kind}"]`);
+  const shown = [
+    ...KINDS.filter(({ option }) => get(`hideCounts.${option}`)).map(({ kind }) => `[${MARK}="${kind}"]`),
+    ...BUTTON_KINDS.filter(({ option }) => get(`hideCounts.${option}`)).map(({ kind }) => `[${BUTTONS}="${kind}"]`),
+  ];
   return shown.length ? `${shown.join(',\n')} { display: none !important; }` : '';
 }
 
@@ -112,12 +143,42 @@ export function inReelBar(button) {
   return false;
 }
 
-// A button of reaction pictures labelled with a number: the preview's buttons and a comment's.
-export function reactionButton(button) {
-  if (!DIGIT.test(button.getAttribute('aria-label') ?? '') || clean(button.textContent)) return false;
+// A button of nothing but one to three of Facebook's reaction pictures.
+export function reactionPictures(button) {
+  if (clean(button.textContent)) return false;
   const pictures = [...button.querySelectorAll('img')];
   return pictures.length > 0 && pictures.length <= 3 && pictures.every((img) => img.matches(REACTION))
     && !button.querySelector('i, svg, a, [role="button"]');
+}
+
+// A button of reaction pictures labelled with a number: the preview's buttons and a comment's.
+export function reactionButton(button) {
+  return DIGIT.test(button.getAttribute('aria-label') ?? '') && reactionPictures(button);
+}
+
+// Whether a node sits beside a post's row of buttons: within a few levels up there's the row, by
+// Facebook's like_button marker or by a button that's one of a row's icons. Never looks past a
+// layer over the page or the page's own regions, which hold every post's row.
+const OPEN = 'body, [role="dialog"], [role="main"], [role="feed"], [role="banner"], [role="navigation"], [role="complementary"]';
+
+export function besideRow(node, levels = 3) {
+  let box = node.parentElement;
+  for (let depth = 0; box && depth < levels && !box.matches(OPEN); depth++, box = box.parentElement) {
+    if (box.querySelector(LIKE)) return true;
+    for (const icon of box.querySelectorAll(ICON)) {
+      const button = icon.closest('[role="button"]');
+      if (button && !node.contains(button) && inButtonRow(button)) return true;
+    }
+  }
+  return false;
+}
+
+// A preview toolbar: every choice a button of reaction pictures, labelled with its count, or in
+// the 2026-11-30 drawing labelled with the reaction's name alone, as long as it's beside a post's row.
+export function previewBar(bar) {
+  const choices = [...bar.querySelectorAll('[role="button"]')];
+  if (!choices.length || bar.closest(AWAY)) return false;
+  return choices.every(reactionButton) || (choices.every(reactionPictures) && besideRow(bar));
 }
 
 // How many of each kind are marked on the page now.
@@ -145,9 +206,7 @@ export function markCounts(doc) {
     for (const count of countsIn(button)) wanted.set(holderOf(count, button), 'reel');
   }
   for (const bar of doc.querySelectorAll('[role="toolbar"]')) {
-    const choices = [...bar.querySelectorAll('[role="button"]')];
-    if (!choices.length || !choices.every(reactionButton) || bar.closest(AWAY)) continue;
-    wanted.set(soleHolder(bar, null), 'preview');
+    if (previewBar(bar)) wanted.set(soleHolder(bar, null), 'preview');
   }
   for (const button of doc.querySelectorAll('[role="article"][aria-label] [role="button"][aria-label]')) {
     if (button.closest('[role="toolbar"]') || !reactionButton(button)) continue;
@@ -158,11 +217,98 @@ export function markCounts(doc) {
   return tally(doc);
 }
 
-export function createCountHider({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+// What a node shows in words: an svg's <title> (the comment's Like icon has one) isn't drawn.
+function words(node) {
+  let text = '';
+  const walker = node.ownerDocument.createTreeWalker(node, 4 /* NodeFilter.SHOW_TEXT */);
+  for (let found = walker.nextNode(); found; found = walker.nextNode()) if (!found.parentElement?.closest('svg')) text += found.nodeValue;
+  return clean(text);
+}
+
+// An icon button with no words beside its icon: Facebook's icon font (<i>) or an svg, nothing
+// else to see and no menu behind it.
+export function iconButton(button, icon) {
+  if (words(button) || button.hasAttribute('aria-haspopup') || button.querySelector('img, video, a, [role="button"]')) return false;
+  return icon === 'svg' ? Boolean(button.querySelector('svg')) && !button.querySelector(ICON) : Boolean(button.querySelector(ICON)) && !button.querySelector('svg');
+}
+
+// Never climbs into these.
+const EDGE = 'body, [role="main"], [role="article"], [aria-posinset], [role="dialog"], [role="toolbar"]';
+
+// The highest box around an <i> button that holds it and, at most, one svg icon button beside it,
+// with nothing else drawn there, and that svg button (or null). Like and React share a box like that,
+// on posts and on comments.
+export function pairBox(button) {
+  let box = button;
+  let partner = null;
+  for (let depth = 0; depth < 6; depth++) {
+    const up = box.parentElement;
+    if (!up || up.matches(EDGE)) break;
+    const others = [...up.querySelectorAll('[role="button"]')].filter((other) => other !== button);
+    if (others.length > 1 || (others.length === 1 && !iconButton(others[0], 'svg'))) break;
+    const pair = [button, ...others];
+    const loose = [...up.querySelectorAll('img, video, svg, i, [role="toolbar"]')].some((node) => !pair.some((member) => member.contains(node)));
+    const shown = pair.map(words).join('').replace(/\s/g, '');
+    if (loose || words(up).replace(/\s/g, '') !== shown) break;
+    partner = others[0] ?? null;
+    box = up;
+  }
+  return { box, partner };
+}
+
+// The box to hide for a post's Like and React buttons, or null: by Facebook's like_button marker,
+// or, drawn without one, the <i> button of a post's row that shares its box with an svg button.
+export function postLikeBox(button) {
+  if (button.closest(AWAY)) return null;
+  const marked = Boolean(button.querySelector(LIKE));
+  if (!marked && (!button.querySelector(ICON) || button.querySelector('svg') || !inButtonRow(button))) return null;
+  const { box, partner } = pairBox(button);
+  return partner || marked ? box : null;
+}
+
+// The box to hide for a comment's Like and React buttons, or null: React is an <i> button with no
+// words, and Like an svg button sharing a box with it, both in a comment and not in a post's row.
+export function commentLikeBox(button) {
+  const article = button.closest('[role="article"]');
+  if (!article || !isComment(article) || !iconButton(button, 'i') || inButtonRow(button)) return null;
+  const { box, partner } = pairBox(button);
+  return partner ? box : null;
+}
+
+export function tallyButtons(doc) {
+  const found = { post: 0, comment: 0 };
+  for (const node of doc.querySelectorAll(`[${BUTTONS}]`)) found[node.getAttribute(BUTTONS)]++;
+  return found;
+}
+
+// Marks the Like and React buttons on posts and comments, and takes the mark off anything that no
+// longer holds them, returning how many of each kind are marked.
+export function markReactionButtons(doc) {
+  const wanted = new Map();
+  const buttons = new Set([...doc.querySelectorAll(`${ICON}, ${LIKE}`)].map((icon) => icon.closest('[role="button"]')).filter(Boolean));
+  for (const button of buttons) {
+    const post = postLikeBox(button);
+    if (post) wanted.set(post, 'post');
+    else {
+      const comment = commentLikeBox(button);
+      if (comment) wanted.set(comment, 'comment');
+    }
+  }
+  for (const node of doc.querySelectorAll(`[${BUTTONS}]`)) if (!wanted.has(node)) node.removeAttribute(BUTTONS);
+  for (const [node, kind] of wanted) if (node.getAttribute(BUTTONS) !== kind) node.setAttribute(BUTTONS, kind);
+  return tallyButtons(doc);
+}
+
+// buttons() says whether either Like and React choice is on. Off, nothing looks for them and any
+// marks left come off.
+export function createCountHider({ doc, enabled, buttons = () => true, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
   let timer = null;
   const sync = () => {
     timer = null;
-    if (enabled()) markCounts(doc);
+    if (!enabled()) return;
+    markCounts(doc);
+    if (buttons()) markReactionButtons(doc);
+    else for (const node of doc.querySelectorAll(`[${BUTTONS}]`)) node.removeAttribute(BUTTONS);
   };
   const schedule = () => {
     timer ??= setTimer(sync, DELAY);
@@ -178,6 +324,7 @@ export function createCountHider({ doc, enabled, setTimer = (fn, ms) => setTimeo
     sync,
     schedule,
     marked: () => tally(doc),
+    buttonsMarked: () => tallyButtons(doc),
   };
 }
 
@@ -186,18 +333,26 @@ export default {
   section: 'reading',
   android: 'Hide counts on posts',
   title: 'Hide counts',
-  description: "Takes the numbers off the Like, Comment and Share buttons under posts and beside reels. A post's reaction pictures and the reactions on comments go too, so you read without the tallies. The buttons keep working and your own reaction still shows.",
+  description: "Takes the numbers off the Like, Comment and Share buttons under posts and beside reels. A post's reaction pictures and the reactions on comments go too, so you read without the tallies. The buttons keep working and your own reaction still shows. Two more choices, off to start, take away the Like and React buttons on posts or comments.",
   default: false,
-  options: KINDS.map(({ option, label }) => ({ key: option, type: 'toggle', label, default: true })),
+  options: [
+    ...KINDS.map(({ option, label }) => ({ key: option, type: 'toggle', label, default: true })),
+    ...BUTTON_KINDS.map(({ option, label }) => ({ key: option, type: 'toggle', label, default: false })),
+  ],
   css: countsCss,
 
-  setup({ doc, settings, diagnostics, enabled }) {
-    const hider = createCountHider({ doc, enabled });
+  setup({ doc, settings, diagnostics, enabled, option }) {
+    const buttons = () => BUTTON_KINDS.some(({ option: key }) => option?.(key));
+    const hider = createCountHider({ doc, enabled, buttons });
     whenBodyReady(() => hider.start(), doc);
     settings?.subscribe(() => hider.schedule());
     diagnostics?.add('Post and reel counts hidden', () => {
       const { post, preview, comment, reel } = hider.marked();
       return `posts ${post}, previews ${preview}, comments ${comment}, reels ${reel}`;
+    }, { shareable: true });
+    diagnostics?.add('Like and React buttons hidden', () => {
+      const { post, comment } = hider.buttonsMarked();
+      return `posts ${post}, comments ${comment}`;
     }, { shareable: true });
   },
 };

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
-import hideCounts, { MARK, countsCss, createCountHider, markCounts } from '../src/features/feed/hide-counts.js';
+import hideCounts, { BUTTONS, MARK, countsCss, createCountHider, markCounts, markReactionButtons } from '../src/features/feed/hide-counts.js';
 import { features } from '../src/features/index.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
 
@@ -175,7 +175,12 @@ test('each choice hides its own kind through the style', () => {
   assert.equal(countsCss((key) => key === 'hideCounts.reels'), '[data-hfw-count="reel"] { display: none !important; }', 'reels alone');
   assert.ok(!css.includes('preview'));
   assert.equal(countsCss(() => false), '', 'nothing when every choice is off');
-  assert.deepEqual(hideCounts.options.map(({ key, default: on }) => [key, on]), [['posts', true], ['preview', true], ['comments', true], ['reels', true]]);
+  assert.deepEqual(hideCounts.options.map(({ key, default: on }) => [key, on]),
+    [['posts', true], ['preview', true], ['comments', true], ['reels', true], ['likePosts', false], ['likeComments', false]],
+    'the count choices start on, the Like and React choices off');
+  assert.equal(countsCss((key) => key === 'hideCounts.likePosts'), '[data-hfw-react="post"] { display: none !important; }', 'Like and React on posts alone');
+  assert.equal(countsCss((key) => key === 'hideCounts.likeComments'), '[data-hfw-react="comment"] { display: none !important; }', 'Like and React on comments alone');
+  assert.ok(!countsCss((key) => values[key]).includes(BUTTONS), 'the count choices never hide a button');
 });
 
 test('the switch starts off, and marks counts drawn later and counts that show up on a post', async () => {
@@ -213,4 +218,125 @@ test('Diagnostics counts what is hidden on the page now, by kind', () => {
   assert.deepEqual({ value: value().value, shareable: value().shareable }, { value: 'posts 3, previews 0, comments 1, reels 0', shareable: true });
   win.document.querySelector('[aria-posinset="1"]').remove();
   assert.equal(value().value, 'posts 1, previews 0, comments 0, reels 0', 'a post scrolled away takes its counts with it');
+});
+
+// The row and comment as Facebook drew them live on 2026-11-30 (Home and a Page post), icon paths
+// shortened. Like and React share a box, Comment and Share have one each, and the preview's
+// buttons are labelled with the reaction's name alone.
+const LIVE_LIKE = (count = '') => `<div aria-label="React with Like to Matt Matthews's post" role="button" tabindex="0"><div><div><span><i data-visualcompletion="css-img"></i></span><div data-ad-rendering-role="like_button">${count}</div></div></div><div role="none" data-visualcompletion="ignore"></div></div>`;
+const LIVE_REACT = `<div aria-label="React to Matt Matthews's post" role="button" tabindex="0"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4.708 6c-1.114"></path></svg><div role="none" data-visualcompletion="ignore"></div></div>`;
+const liveAction = (label, role, count = '') => `<div><div aria-label="${label}" role="button" tabindex="0"><div><div><i data-visualcompletion="css-img"></i><div data-ad-rendering-role="${role}"></div></div>${count}</div><div role="none" data-visualcompletion="ignore"></div></div></div>`;
+const LIVE_PREVIEW = `<div><span aria-label="See who reacted to this" role="toolbar"><span><span><span><span><div aria-label="Like" role="button" tabindex="0">${picture(18)}</div></span></span></span></span></span></div>`;
+const liveRow = ({ like = '', comment = '', share = '' } = {}) => `<div><div>${LIVE_LIKE(like)}${LIVE_REACT}</div>
+  ${liveAction("Comment on Matt Matthews's post", 'comment_button', comment)}
+  ${liveAction("Share Matt Matthews's post", 'share_button', share)}
+  ${LIVE_PREVIEW}</div>`;
+const livePost = (n, counts) => `<div aria-posinset="${n}"><h4><a href="/mattmatthews">Matt Matthews</a></h4><a href="/mattmatthews/posts/${n}">2h</a>
+  <div data-ad-rendering-role="story_message"><div dir="auto">Hello</div></div><div><div><div>${liveRow(counts)}</div></div></div></div>`;
+const LIVE_COMMENT = `<div aria-label="Comment by Ronald Rice 18 hours ago" role="article" tabindex="-1">
+  <a href="/ronald.rice"><svg><image></image></svg></a><a href="/ronald.rice">Ronald Rice</a><div dir="auto" lang="en">Well said</div>
+  <div aria-expanded="false" aria-haspopup="menu" aria-label="Hide or report this" role="button"><svg><path d="M1"></path></svg></div>
+  <div><div><div><span><div><span><div>
+    <div aria-label="Like" role="button" tabindex="0"><div><span></span><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" role="img" title="Like"><title>Like</title><path d="M10.999.5a2.5 2."></path></svg></div></div>
+   </div>
+   <div aria-label="React" role="button" tabindex="0"><i data-visualcompletion="css-img"></i><div role="none" data-visualcompletion="ignore"></div></div></span></div></span></div>
+   <div><span><div aria-label="Downvote comment" role="button" tabindex="0"><svg viewBox="0 0 24 24"><path d="M14.239 22.203A2"></path></svg></div></span></div>
+   <div><li role="presentation"><div><div role="button" tabindex="0">Reply</div></div></li></div>
+   <div><div><div><span><div aria-label="20 reactions; see who reacted to this" role="button" tabindex="0"><div><div>${`<span>${picture(16)}</span>`.repeat(3)}</div></div><div role="none" data-visualcompletion="ignore"></div></div></span></div></div></div>
+  </div></div>
+  <a href="/mattmatthews/posts/1?comment_id=77">18h</a></div>`;
+
+test("live 2026-11-30: a post's counts, its preview labelled without numbers and a comment's 20 reactions are each marked", () => {
+  const win = page(livePost(1, { like: '<span>47.8K</span>', comment: '<div><span>1,2 mil</span></div>' }) + LIVE_COMMENT);
+  assert.deepEqual(markCounts(win.document), { post: 2, preview: 1, comment: 1, reel: 0 });
+  assert.deepEqual(kinds(win.document), ['post:47.8K', 'post:1,2 mil', 'preview:See who reacted to this', 'comment:20 reactions; see who reacted to this']);
+  const preview = win.document.querySelector('[role="toolbar"]').parentElement;
+  assert.equal(preview.getAttribute(MARK), 'preview', 'the preview takes its wrapper, not the row');
+  assert.ok(!win.document.querySelector('[aria-label^="React with Like"]').hasAttribute(MARK), 'the Like button stays');
+  const bare = page(livePost(2, {}));
+  assert.deepEqual(markCounts(bare.document), { post: 0, preview: 1, comment: 0, reel: 0 }, 'a row with no numbers still loses its preview');
+});
+
+test("a toolbar of reaction pictures with no numbers away from a post's row stays: a reaction picker over the page, a loose one", () => {
+  const picker = `<div role="dialog"><span role="toolbar" aria-label="Reactions">${['Like', 'Love', 'Care'].map((name) => `<div role="button" aria-label="${name}">${picture(39)}</div>`).join('')}</span></div>`;
+  const loose = `<div><div><div><span role="toolbar"><div role="button" aria-label="Love">${picture(18)}</div></span></div></div></div>`;
+  const win = page(picker + loose + LIVE_COMMENT.replace('20 reactions; see who reacted to this', 'Love'));
+  assert.deepEqual(markCounts(win.document), { post: 0, preview: 0, comment: 0, reel: 0 });
+  const beside = page(`<div role="feed">${livePost(1, {}).replace(LIVE_PREVIEW, '<div></div>')}${picker}</div>`);
+  assert.deepEqual(markCounts(beside.document), { post: 0, preview: 0, comment: 0, reel: 0 }, "a picker drawn next to a post's row, in the same feed");
+});
+
+test("Like and React: a post's pair goes as one box and Comment, Share and the preview stay in the row", () => {
+  const win = page(livePost(1, { like: '<span>12</span>' }));
+  assert.deepEqual(markReactionButtons(win.document), { post: 1, comment: 0 });
+  const box = win.document.querySelector(`[${BUTTONS}]`);
+  assert.equal(box.getAttribute(BUTTONS), 'post');
+  assert.equal(box.querySelectorAll('[role="button"]').length, 2, 'the box holds Like and React');
+  assert.ok(box.querySelector('[data-ad-rendering-role="like_button"]') && box.querySelector('svg'));
+  const row = box.parentElement;
+  assert.ok(row.querySelector('[data-ad-rendering-role="comment_button"]') && row.querySelector('[data-ad-rendering-role="share_button"]') && row.querySelector('[role="toolbar"]'), 'the box is one item of the row, so the rest close up');
+  assert.equal([...row.children].filter((child) => child.hasAttribute(BUTTONS)).length, 1);
+  assert.deepEqual(markReactionButtons(win.document), { post: 1, comment: 0 }, 'a second pass changes nothing');
+});
+
+test("Like and React: the 2026-10-22 row without Facebook's marker pairs the same way, and a Like drawn alone with the marker still goes", () => {
+  const win = page(post(1, { like: '47.8K', comment: '3' }));
+  assert.deepEqual(markReactionButtons(win.document), { post: 1, comment: 0 });
+  assert.equal(win.document.querySelector(`[${BUTTONS}]`).querySelectorAll('[role="button"]').length, 2);
+  const alone = page(`<div aria-posinset="1"><div><div>${LIVE_LIKE()}</div>${liveAction('Comment', 'comment_button')}${liveAction('Share', 'share_button')}</div></div>`);
+  assert.deepEqual(markReactionButtons(alone.document), { post: 1, comment: 0 });
+  assert.ok(alone.document.querySelector(`[${BUTTONS}] [data-ad-rendering-role="like_button"]`));
+});
+
+test("Like and React: a comment's pair goes as one box, and Downvote, Reply, the reactions and the menu stay", () => {
+  const win = page(livePost(1, {}) + LIVE_COMMENT);
+  assert.deepEqual(markReactionButtons(win.document), { post: 1, comment: 1 });
+  const box = win.document.querySelector(`[${BUTTONS}="comment"]`);
+  assert.deepEqual([...box.querySelectorAll('[role="button"]')].map((button) => button.getAttribute('aria-label')), ['Like', 'React']);
+  const line = box.parentElement;
+  for (const label of ['Downvote comment', '20 reactions; see who reacted to this']) {
+    const button = line.querySelector(`[aria-label="${label}"]`);
+    assert.ok(button && !button.closest(`[${BUTTONS}]`), `${label} stays`);
+  }
+  assert.ok(!line.querySelector('li [role="button"]').closest(`[${BUTTONS}]`), 'Reply stays');
+  assert.ok(!win.document.querySelector('[aria-label="Hide or report this"]').closest(`[${BUTTONS}]`));
+});
+
+test("Like and React: a reel's column, a post's header buttons, comments drawn with words, and the top bar stay", () => {
+  const header = '<div><div role="button" aria-label="Hide post"><i data-visualcompletion="css-img"></i></div><div role="button" aria-label="Actions for this post"><svg></svg></div></div>';
+  const cases = {
+    "a reel's column": reel({ like: '209K', comment: '1K', share: '13K' }),
+    'a post drawn as an article': `<div role="article"><h4><a href="/p">A Page</a></h4>${header}<a href="/p/posts/1">2h</a></div>`,
+    'the same buttons in a comment, with a menu behind one': LIVE_COMMENT.replace('aria-label="Like" role="button"', 'aria-label="Like" aria-haspopup="menu" role="button"'),
+    'a comment with words for buttons': comment(''),
+    'a React button with words in it': LIVE_COMMENT.replace('<i data-visualcompletion="css-img"></i>', '<i data-visualcompletion="css-img"></i><span>React</span>'),
+    'something else beside them': LIVE_COMMENT.replace('<div aria-label="Like" role="button"', '<img src="x.png"><div aria-label="Like" role="button"'),
+    'the top bar': `<div role="banner"><div><div>${LIVE_LIKE()}${LIVE_REACT}</div>${liveAction('Comment', 'comment_button')}${liveAction('Share', 'share_button')}</div></div>`,
+  };
+  for (const [name, body] of Object.entries(cases)) {
+    const win = page(body);
+    assert.deepEqual(markReactionButtons(win.document), { post: 0, comment: 0 }, name);
+  }
+});
+
+test('Like and React: nothing is looked for while both choices are off, and their marks come off', () => {
+  const win = page(livePost(1, {}) + LIVE_COMMENT);
+  let wanted = true;
+  const hider = createCountHider({ doc: win.document, enabled: () => true, buttons: () => wanted, setTimer: () => {} });
+  hider.sync();
+  assert.deepEqual(hider.buttonsMarked(), { post: 1, comment: 1 });
+  wanted = false;
+  hider.sync();
+  assert.deepEqual(hider.buttonsMarked(), { post: 0, comment: 0 });
+  assert.equal(win.document.querySelectorAll(`[${BUTTONS}]`).length, 0);
+  assert.deepEqual(hider.marked(), { post: 0, preview: 1, comment: 1, reel: 0 }, 'the counts go on regardless');
+});
+
+test('Diagnostics counts the Like and React buttons hidden, by kind', () => {
+  const win = page(livePost(1, {}) + LIVE_COMMENT);
+  const diagnostics = createDiagnostics();
+  const on = { likePosts: true, likeComments: false };
+  hideCounts.setup({ doc: win.document, diagnostics, enabled: () => true, option: (key) => on[key] });
+  const row = diagnostics.rows().find(({ label }) => label === 'Like and React buttons hidden');
+  assert.deepEqual({ value: row.value, shareable: row.shareable }, { value: 'posts 1, comments 1', shareable: true });
 });
