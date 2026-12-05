@@ -8,6 +8,7 @@
 * Downloads has a new Export lists switch (#21). Open the people and Pages you follow, your friends, your followers, your blocked list or your saved items, and a small bar comes up to save that list as a .txt or .csv file. Load all keeps scrolling the list for you until nothing new comes in. The switch's card links to each list, and a Following list at a "followings" address works as well.
 * Hide counts has two more choices, both off to start (#21). One takes the Like and React buttons off posts and the other takes them off comments. The rest of the row stays where it was.
 * Hide Follow and Join buttons can take Add friend, Follow and Subscribe buttons off profiles, Pages, lists and search results now (#21). Each kind is its own choice and starts off. Follow and Join beside names in posts work as before.
+* Layout has a new Plainer pages switch (#21). Posts written on a colored background read as ordinary text. Profile pictures lose the ring that marks a story, though clicking one still opens it. On Friends and Following lists it can also drop the line about work or school under each name, and every part has its own choice.
 
 ## v0.0.56 (2026-11-30, unreleased)
 
