@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.58 (2026-12-05, unreleased)
+
+* Select all chats can archive now too (#21). Tick some chats, or press Select all, and an Archive button sits beside it. It moves each ticked chat to Archived chats through the chat's own menu, one a second, and reads Stop while it works. Facebook's bar only offers Mark as unread and Delete, so before this you had to archive chats one by one. They're all still there under Archived chats.
+
 ## v0.0.57 (2026-12-05, unreleased)
 
 * The Feed page has a new Hide old posts switch under Your filters (#20). Pick 1, 3, 7 or 30 days and posts older than that stay out of Home and its Feeds. A share counts from when it was shared, not from when the post it shares went up. It starts off and needs page mode.

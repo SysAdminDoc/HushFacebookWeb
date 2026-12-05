@@ -14,6 +14,20 @@
 // deleted by the script: the reader still presses Facebook's Delete and answers its question.
 // Checkboxes are found by their role and the chat link inside, the bar by its id, so it works in
 // any language. Works in content mode.
+//
+// Archive (#21). The bar has no Archive, but each chat's own menu does (live 2026-12-05). Outside
+// select mode a chat is <div role="row"> with two gridcells, the chat link and a "More options for
+// Name" button (aria-haspopup="menu"), and that menu's Archive chat item draws a box with an arrow:
+//   <div role="menuitem"><div aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M12.78 7.22a.75.75
+//     0 0 1 0 1.06L11.06 10l1.72 1.72..."></path><path d="M7.195 2.5h5.61..."></path></svg></div>
+//     <div>...<span dir="auto">Archive chat</span>...</div></div>
+// Pressing it asks nothing, and the row leaves the list at once (about 150 ms). In select mode the
+// rows have no menu, so while chats are ticked an Archive button sits beside Select all. A press
+// remembers the ticked chats, leaves select mode with Facebook's own Done (the button beside the
+// list's "2 selected" heading), and archives them one at a time through their menus, a second
+// apart, about as fast as doing it by hand. It reads Stop until it's done. Archived chats stay in
+// Facebook's Archived chats, so nothing is lost. The menu item is known by its icon, Done by its
+// place beside the heading, so this works in any language too.
 
 import { whenBodyReady } from '../../core/env.js';
 import { plural, t } from '../../core/i18n.js';
@@ -30,6 +44,15 @@ export const QUIET_ROUNDS = 2;
 // A hard stop, so a list that keeps growing (or a page that keeps redrawing) can't run forever.
 export const MAX_ROUNDS = 200;
 const GAP = 8;
+const ROW = '[role="row"]';
+const MENU_BUTTON = '[aria-haspopup="menu"]';
+// The start of the Archive chat item's icon path (live 2026-12-05).
+export const ARCHIVE_ICON = 'M12.78 7.22a.75.75 0 0 1 0 1.06L11.06 10';
+// Between one chat and the next, about the pace of archiving by hand.
+export const ARCHIVE_GAP = 1000;
+// How long a row, a menu or a row leaving gets before that chat counts as missed.
+export const ARCHIVE_WAIT = 3000;
+const POLL = 100;
 
 const CSS = `
 :host { all: initial; ${uiTokens} color-scheme: dark; }
@@ -100,6 +123,74 @@ export async function selectEverything({ doc, wait, stopped = () => false }) {
   return chatBoxes(doc).filter(checked).length;
 }
 
+// The ticked chats' addresses, in list order.
+export const tickedChats = (doc) => chatBoxes(doc).filter(checked).map((box) => box.querySelector(CHAT_LINK)?.getAttribute('href')).filter(Boolean);
+
+// Select mode's Done: the button beside the list's "2 selected" heading, found by place.
+export function doneButton(doc) {
+  const nav = chatBoxes(doc)[0]?.closest('[role="navigation"]');
+  const heading = nav?.querySelector('h1');
+  for (let node = heading?.parentElement; node && node !== nav; node = node.parentElement) {
+    const button = [...node.querySelectorAll('[role="button"]')].find((candidate) => !candidate.contains(heading));
+    if (button) return button;
+  }
+  return null;
+}
+
+// A chat's row outside select mode: the row holding its link and its menu button.
+export function chatRow(doc, href) {
+  return [...doc.querySelectorAll(ROW)].find((row) => row.querySelector(MENU_BUTTON)
+    && [...row.querySelectorAll(CHAT_LINK)].some((link) => link.getAttribute('href') === href)) ?? null;
+}
+
+// The open menu's Archive chat item, known by its icon.
+export function archiveItem(doc) {
+  return [...doc.querySelectorAll('[role="menu"] [role="menuitem"]')]
+    .find((item) => [...item.querySelectorAll('svg path')].some((path) => (path.getAttribute('d') ?? '').startsWith(ARCHIVE_ICON))) ?? null;
+}
+
+async function until(found, wait, limit = ARCHIVE_WAIT) {
+  for (let spent = 0; ; spent += POLL) {
+    const result = found();
+    if (result || spent >= limit) return result;
+    await wait(POLL);
+  }
+}
+
+// Archives each chat in hrefs through its own menu, one at a time, ARCHIVE_GAP apart. A chat whose
+// row or Archive item never shows, or whose row stays, counts as missed. stopped() ends it early.
+export async function archiveChats({ doc, hrefs, wait, stopped = () => false }) {
+  let archived = 0;
+  let missed = 0;
+  for (const href of hrefs) {
+    if (stopped()) break;
+    let row = chatRow(doc, href);
+    if (!row) {
+      // Further down than the list has drawn: scroll it so Facebook loads more.
+      const scroller = listScroller(doc.querySelector(`${ROW} ${CHAT_LINK}`));
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      row = await until(() => chatRow(doc, href), wait);
+    }
+    if (!row) {
+      missed++;
+      continue;
+    }
+    const menu = row.querySelector(MENU_BUTTON);
+    menu.click();
+    const item = await until(() => archiveItem(doc), wait);
+    if (!item) {
+      if (menu.getAttribute('aria-expanded') === 'true') menu.click();
+      missed++;
+      continue;
+    }
+    item.click();
+    if (await until(() => !chatRow(doc, href), wait)) archived++;
+    else missed++;
+    if (archived + missed < hrefs.length) await wait(ARCHIVE_GAP);
+  }
+  return { archived, missed };
+}
+
 export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
   let host = null;
   let button = null;
@@ -107,6 +198,10 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
   let running = false;
   let stop = false;
   let selected = 0;
+  let archive = null;
+  let archiving = false;
+  let archiveStop = false;
+  let archivedTotal = 0;
 
   function mount() {
     if (host?.isConnected) return;
@@ -119,7 +214,11 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     button.type = 'button';
     button.hidden = true;
     button.addEventListener('click', onClick);
-    shadow.append(style, button);
+    archive = doc.createElement('button');
+    archive.type = 'button';
+    archive.hidden = true;
+    archive.addEventListener('click', onArchive);
+    shadow.append(style, button, archive);
     (doc.body ?? doc.documentElement).append(host);
   }
 
@@ -134,18 +233,35 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     return allTicked() ? t('Clear all') : t('Select all');
   }
 
-  function place(bar) {
+  // Above the bar: Select all alone, or Select all and Archive side by side.
+  function place(bar, split) {
     const rect = bar.getBoundingClientRect();
-    button.style.left = `${Math.max(rect.left, 0)}px`;
-    button.style.width = `${Math.max(rect.width, 120)}px`;
-    button.style.top = `${Math.max(rect.top - 36 - GAP, 0)}px`;
+    const left = Math.max(rect.left, 0);
+    const top = `${Math.max(rect.top - 36 - GAP, 0)}px`;
+    const width = Math.max(rect.width, split ? 240 + GAP : 120);
+    const half = (width - GAP) / 2;
+    button.style.left = `${left}px`;
+    button.style.width = `${split ? half : width}px`;
+    button.style.top = top;
+    archive.style.left = `${left + half + GAP}px`;
+    archive.style.width = `${half}px`;
+    archive.style.top = top;
   }
 
   function sync() {
     timer = null;
+    if (archiving) {
+      // Facebook's bar went with select mode: Stop stays where Archive was until the run ends.
+      archive.textContent = t('Stop');
+      archive.setAttribute('aria-busy', 'true');
+      archive.hidden = false;
+      button.hidden = true;
+      return;
+    }
     const bar = enabled() ? doc.querySelector(BAR) : null;
     if (!bar || !chatBoxes(doc).length) {
       if (button) button.hidden = true;
+      if (archive) archive.hidden = true;
       if (!bar) stop = true;
       return;
     }
@@ -154,7 +270,11 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     if (running) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');
     button.hidden = false;
-    place(bar);
+    const canArchive = !running && tickedChats(doc).length > 0 && Boolean(doneButton(doc));
+    archive.textContent = t('Archive');
+    archive.removeAttribute('aria-busy');
+    archive.hidden = !canArchive;
+    place(bar, canArchive);
   }
 
   const schedule = () => {
@@ -186,6 +306,34 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     if (!stop) toast?.(plural(selected, 'Selected {count} chat. Press Delete to remove it.', 'Selected {count} chats. Press Delete to remove them.'), { small: true });
   }
 
+  async function onArchive(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (archiving) {
+      archiveStop = true;
+      return;
+    }
+    const hrefs = tickedChats(doc);
+    const done = doneButton(doc);
+    if (running || !hrefs.length || !done) return;
+    archiving = true;
+    archiveStop = false;
+    sync();
+    const wait = (ms) => new Promise((resolve) => setTimer(resolve, ms));
+    let result = { archived: 0, missed: 0 };
+    try {
+      done.click();
+      await until(() => !chatBoxes(doc).length, wait);
+      result = await archiveChats({ doc, hrefs, wait, stopped: () => archiveStop || !enabled() });
+    } finally {
+      archiving = false;
+      archivedTotal += result.archived;
+      sync();
+    }
+    if (result.archived === hrefs.length) toast?.(plural(result.archived, 'Archived {count} chat.', 'Archived {count} chats.'), { small: true });
+    else toast?.(plural(hrefs.length, 'Archived {done} of {count} chat.', 'Archived {done} of {count} chats.', { done: result.archived }), { small: true });
+  }
+
   return {
     start() {
       const Observer = win?.MutationObserver ?? doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
@@ -195,10 +343,17 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     },
     sync,
     schedule,
-    // For tests: the button's words and whether it shows.
-    state: () => ({ shown: Boolean(button && !button.hidden && host?.isConnected), text: button?.textContent ?? '', busy: running }),
+    // For tests: the buttons' words and whether they show.
+    state: () => ({
+      shown: Boolean(button && !button.hidden && host?.isConnected),
+      text: button?.textContent ?? '',
+      busy: running,
+      archive: Boolean(archive && !archive.hidden && host?.isConnected) ? archive.textContent : null,
+    }),
     click: () => button?.click(),
+    archive: () => archive?.click(),
     selected: () => selected,
+    archived: () => archivedTotal,
   };
 }
 
@@ -207,7 +362,7 @@ export default {
   section: 'tools',
   webOnly: true,
   title: 'Select all chats',
-  description: "In Messages, choose Select chat from any chat's menu and a Select all button comes up above Facebook's Delete. It ticks every chat, loading the whole list, so you can delete them in one go. Nothing goes until you press Delete and answer Facebook's question.",
+  description: "In Messages, choose Select chat from any chat's menu and a Select all button comes up above Facebook's Delete. It ticks every chat, loading the whole list, so you can delete them in one go. Nothing goes until you press Delete and answer Facebook's question. Archive beside it moves the chats you ticked to Archived chats, one a second.",
   default: false,
 
   setup({ doc, win, settings, diagnostics, enabled, toast }) {
@@ -215,5 +370,6 @@ export default {
     whenBodyReady(() => picker.start(), doc);
     settings?.subscribe(() => picker.schedule());
     diagnostics?.add('Chats ticked by Select all', () => String(picker.selected()));
+    diagnostics?.add('Chats archived by Archive', () => String(picker.archived()));
   },
 };

@@ -89,6 +89,19 @@
   "Answers too long to filter": "Ответы, слишком длинные для фильтра",
   "Appearance": "Внешний вид",
   "Applies after Facebook reloads.": "Применится после перезагрузки Facebook.",
+  "Archive": "В архив",
+  "Archived {count} chats.": {
+    "one": "В архиве {count} чат.",
+    "few": "В архиве {count} чата.",
+    "many": "В архиве {count} чатов.",
+    "other": "В архиве {count} чата."
+  },
+  "Archived {done} of {count} chats.": {
+    "one": "В архиве {done} из {count} чата.",
+    "few": "В архиве {done} из {count} чатов.",
+    "many": "В архиве {done} из {count} чатов.",
+    "other": "В архиве {done} из {count} чата."
+  },
   "Around Facebook": "По всему Facebook",
   "Back a frame": "Кадр назад",
   "Back to normal speed": "Вернуть обычную скорость",
@@ -119,6 +132,7 @@
   "Changes couldn't be saved. Open General to retry.": "Не удалось сохранить изменения. Откройте «Общие», чтобы повторить.",
   "Changes saved.": "Изменения сохранены.",
   "Chat socket": "Сокет чата",
+  "Chats archived by Archive": "Чатов перенесено кнопкой «В архив»",
   "Chats kept looking unread": "Чаты, оставленные непрочитанными",
   "Chats ticked by Select all": "Чатов отмечено кнопкой «Выбрать все»",
   "Check now": "Проверить сейчас",
@@ -406,7 +420,7 @@
   "HushFacebook Web was updated. Reload this page to keep saving your changes.": "HushFacebook Web обновился. Перезагрузите эту страницу, чтобы изменения снова сохранялись.",
   "HushFacebook Web {version} is out": "Вышел HushFacebook Web {version}",
   "HushFacebook Web {version} is out.": "Вышел HushFacebook Web {version}.",
-  "In Messages, choose Select chat from any chat's menu and a Select all button comes up above Facebook's Delete. It ticks every chat, loading the whole list, so you can delete them in one go. Nothing goes until you press Delete and answer Facebook's question.": "В сообщениях выберите «Выбрать чат» в меню любого чата, и над кнопкой «Удалить» Facebook появится кнопка «Выбрать все». Она отмечает каждый чат, подгружая весь список, чтобы удалить их за один раз. Ничего не удаляется, пока вы не нажмёте «Удалить» и не ответите на вопрос Facebook.",
+  "In Messages, choose Select chat from any chat's menu and a Select all button comes up above Facebook's Delete. It ticks every chat, loading the whole list, so you can delete them in one go. Nothing goes until you press Delete and answer Facebook's question. Archive beside it moves the chats you ticked to Archived chats, one a second.": "В сообщениях выберите «Выбрать чат» в меню любого чата, и над кнопкой «Удалить» Facebook появится кнопка «Выбрать все». Она отмечает каждый чат, подгружая весь список, чтобы удалить их за один раз. Ничего не удаляется, пока вы не нажмёте «Удалить» и не ответите на вопрос Facebook. Кнопка «В архив» рядом с ней переносит отмеченные чаты в архив, по одному в секунду.",
   "In a private window, or when the extension can't tell what kind of window it is, your activity, like seen posts and video spots, stays in this tab only.": "В приватном окне или когда расширение не может определить тип окна, ваша активность, например просмотренные публикации и места в видео, остаётся только в этой вкладке.",
   "In {section}": "В разделе «{section}»",
   "Injection mode": "Режим внедрения",
