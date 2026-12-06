@@ -805,7 +805,10 @@ export function adRule(feature, enabled, onPrune, { route, diagnostics, reason, 
       let fresh = [];
       const aside = guard && inScope({ scope: FEEDS }, ctx, route) ? (found) => {
         const dropping = active.filter((row) => row.action === 'drop-node');
-        fresh = guard.see(found.map((value) => [value, dropping.filter((row) => rowMatches(row, value)).map((row) => row.id)]), dropping.map((row) => row.id), stage);
+        // A story an earlier switch left for the page to hide isn't this row's to count, as when
+        // that switch takes it out of the data and the row never sees it. Its own keep comes after.
+        const open = found.filter((value) => !onPage.has(value));
+        fresh = guard.see(open.map((value) => [value, dropping.filter((row) => rowMatches(row, value)).map((row) => row.id)]), dropping.map((row) => row.id), stage);
         return guard.paused();
       } : undefined;
       const fired = pruneAds(doc, active, report, keep, aside);

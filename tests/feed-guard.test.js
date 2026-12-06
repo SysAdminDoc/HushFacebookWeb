@@ -305,24 +305,42 @@ test('stories a switch reading the answer after the row takes come off the count
   assert.deepEqual(quiet.toasts, []);
 });
 
+// A page the switches can hide drawn posts on, so they keep the drawn stories' nodes.
+const drawingPage = {
+  posts: { on: () => () => {}, current: () => [] },
+  hider: { hide: () => true, show() {}, showAll() {} },
+  doc: { defaultView: { MutationObserver: class { observe() {} disconnect() {} } }, documentElement: null, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, removeEventListener() {} },
+};
+// The first screen's inline blob: Facebook drew these, so every switch leaves them to the page.
+const drawnOf = (edges) => JSON.stringify({ require: [['RelayPrefetchedStreamCache', 'next', [], ['k', { __bbox: { complete: true, result: { data: { viewer: { news_feed: { edges } } }, extensions: {} } } }]]] });
+
 test('stories drawn on the server that a switch leaves for the page to hide come off the count like ones taken out of the data', async () => {
   const organic = await organicLine();
   const posted = storyTime(parseLine(organic).data.node);
-  // A page the switches can hide drawn posts on, so they keep the drawn stories' nodes.
-  const page = {
-    posts: { on: () => () => {}, current: () => [] },
-    hider: { hide: () => true, show() {}, showAll() {} },
-    doc: { defaultView: { MutationObserver: class { observe() {} disconnect() {} } }, documentElement: null, querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, removeEventListener() {} },
-  };
   const edges = [
     ...Array.from({ length: GUARD_MIN }, (_, n) => ({ ...firstStory(withField(organic, n)), cursor: `o${n}` })),
     ...Array.from({ length: GUARD_MIN }, (_, n) => ({ ...firstStory(withField(organic, n, aged)), cursor: `x${n}` })),
   ];
-  // The first screen's inline blob: Facebook drew these, so every switch leaves them to the page.
-  const drawn = JSON.stringify({ require: [['RelayPrefetchedStreamCache', 'next', [], ['k', { __bbox: { complete: true, result: { data: { viewer: { news_feed: { edges } } }, extensions: {} } } }]]] });
-  const switches = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600, page });
-  assert.equal(kept(switches.run(drawn, inline)).every((id) => id !== null), true, 'drawn stories keep their nodes');
+  const switches = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600, page: drawingPage });
+  assert.equal(kept(switches.run(drawnOf(edges), inline)).every((id) => id !== null), true, 'drawn stories keep their nodes');
   assert.deepEqual(switches.toasts.map(({ message }) => message.split('.')[0]), ['Hide sponsored posts was about to hide 12 of the 12 posts here']);
+});
+
+test("a drawn story an earlier switch leaves for the page isn't counted by a later guarded row that matches it too", async () => {
+  const organic = await organicLine();
+  const posted = storyTime(parseLine(organic).data.node);
+  // Old and AI-labeled: Hide old posts reads the answer before Hide AI-detected posts.
+  const both = (node) => { aged(node); aiLabeled(node); };
+  const edges = () => [
+    ...Array.from({ length: GUARD_MIN }, (_, n) => ({ ...firstStory(withField(organic, n, both)), cursor: `b${n}` })),
+    ...Array.from({ length: 6 }, (_, n) => ({ ...firstStory(organic), cursor: `p${n}` })),
+  ];
+  const fetched = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600, page: drawingPage });
+  assert.equal(kept(fetched.run(answerOf(edges()))).filter((id) => id === null).length, GUARD_MIN, 'Hide old posts takes the 12');
+  assert.deepEqual(fetched.toasts, []);
+  const drawn = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600, page: drawingPage });
+  assert.equal(kept(drawn.run(drawnOf(edges()), inline)).every((id) => id !== null), true, 'drawn stories keep their nodes');
+  assert.deepEqual(drawn.toasts, [], 'the same answer drawn gives the same verdict as fetched');
 });
 
 test('a feed page where half of what Facebook files as suggested has a button keeps dropping all of it', async () => {
