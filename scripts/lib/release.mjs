@@ -101,6 +101,13 @@ export function changelogSection(text, version) {
   return `${body}\n`;
 }
 
+// The GitHub release notes: the section without its **Tooling:** and **Docs:** bullets. Those stay
+// in CHANGELOG.md, and the notes list only what changed for people using the script.
+export function releaseNotes(section) {
+  const kept = section.split('\n').filter((line) => !/^[*-] \*\*(Tooling|Docs):\*\*/.test(line));
+  return `${kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
+}
+
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 // The preflight's test run as [command, args]. When NODE_CAPPED_SCRIPT names a PowerShell runner

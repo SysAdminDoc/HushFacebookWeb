@@ -14,6 +14,7 @@
 * Keep posts you hide hidden counts a kept post Facebook draws into the spot another one held. Diagnostics' count used to skip it, though the post was still hidden.
 * A page of the feed that was too long to filter as it arrived gets filtered when Facebook reads it now. Hide sponsored posts and most other switches took it for the first screen's own posts and left them in, so an ad in it could show.
 * **Tooling:** ws 8.23.1 under the test tools, for GitHub's alert on the older one. It's build-time only and never reaches the script.
+* **Tooling:** The release notes stage leaves out bullets labeled Tooling or Docs, which stay here in the changelog.
 
 ## v0.0.61 (2026-12-05, unreleased)
 

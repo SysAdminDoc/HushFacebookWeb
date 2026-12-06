@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ASSETS, LIVE_BUDGET_MS, NOTES_FILE, PUBLISHED, SUMS_FILE, bannerVersion, changelogSection, isStage, liveCommand, nodeVersionProblem, publishAction, record, refusal, remoteTagCommit, servedProblems, sha256, sumsText, testCommand } from './lib/release.mjs';
+import { ASSETS, LIVE_BUDGET_MS, NOTES_FILE, PUBLISHED, SUMS_FILE, bannerVersion, changelogSection, isStage, liveCommand, nodeVersionProblem, publishAction, record, refusal, releaseNotes, remoteTagCommit, servedProblems, sha256, sumsText, testCommand } from './lib/release.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DIST = path.join(ROOT, 'dist');
@@ -138,7 +138,7 @@ async function build(head) {
 
 async function notes(head, state) {
   await requireBuildUnchanged(state);
-  const text = changelogSection(await readFile(path.join(ROOT, 'CHANGELOG.md'), 'utf8'), head.version);
+  const text = releaseNotes(changelogSection(await readFile(path.join(ROOT, 'CHANGELOG.md'), 'utf8'), head.version));
   await writeFile(path.join(DIST, NOTES_FILE), text);
   console.log(`\ndist/${NOTES_FILE}:\n${text}`);
   return { hash: sha256(text) };
