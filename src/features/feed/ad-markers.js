@@ -539,7 +539,8 @@ export function drawnEdges(doc) {
 // (cm68/facebook-sponsored-filter stands down at 70%). The Home captures' highest share for one
 // guarded row is in tests/feed-guard.test.js. Hide suggested posts isn't guarded: suggestions
 // were 269 of 517 live Home stories (2026-10-22, the suggested category row), so a feed that's
-// mostly suggestions is ordinary and a share can't tell it from a misfire. A post opened over the
+// mostly suggestions is ordinary and a share can't tell it from a misfire. It has a check of its
+// own that goes by the Follow and Join buttons (createSuggestionGuard). A post opened over the
 // feed keeps the page's count, as the filter fuse does (filters.js).
 export const GUARD_SHARE = 0.6;
 export const GUARD_MIN = 12;
@@ -698,6 +699,71 @@ export function createFeedGuard({ route, share = GUARD_SHARE, min = GUARD_MIN, k
     // takes(stories) returns the ones another switch takes, so they come off the count.
     alsoTakes(takes) {
       others.add(takes);
+    },
+  };
+}
+
+// Hide suggested posts' own runaway check, which goes by the button instead of a share. Live,
+// 267 of the 269 stories Facebook filed as suggested carried a Follow or Join button
+// (2026-10-22), and the other 2 were people's photo posts. Once GUARD_MIN stories filed as
+// suggested have come on one feed page and more than half of them had no button (nor are a
+// group suggestions row), the category looks wrong, and the suggested category row stands
+// down there. The rows that go by the button keep going. Same see, paused and resume as
+// createFeedGuard. takes(edges, rows) answers the feed guard's alsoTakes before the switch reads
+// the answer: the edges its rows will take, this check's own verdict on them included, so a row
+// it's about to pause gives its stories back to the count. kept(id) names a row that never
+// stands down.
+export const CATEGORY_ROW = 'suggested category';
+const hasButton = (node) => node.__typename === GROUPS_TYPENAME || titleHas(node, FOLLOW_TYPENAME) || titleHas(node, JOIN_TYPENAME);
+
+export function createSuggestionGuard({ route, min = GUARD_MIN, kept = () => false } = {}) {
+  let filed = 0;
+  let bare = 0;
+  const down = new Map();
+  // The stories the check has counted, so the look ahead doesn't count them twice.
+  const seen = new WeakSet();
+  const turn = feedPage(route, () => {
+    filed = 0;
+    bare = 0;
+    down.clear();
+  });
+  // The stories of found filed as suggested that aren't counted yet, and how many have no button.
+  const tally = (found) => {
+    const stories = found.filter(([edge, ids]) => ids.includes(CATEGORY_ROW) && !seen.has(edge)).map(([edge]) => edge);
+    return [stories, stories.filter((edge) => !hasButton(edge.node)).length];
+  };
+  const trips = (count, plain) => count >= min && plain > count / 2 && !down.has(CATEGORY_ROW) && !kept(CATEGORY_ROW);
+  return {
+    see(found, own, stage) {
+      turn();
+      const [stories, plain] = tally(found);
+      filed += stories.length;
+      bare += plain;
+      for (const edge of stories) seen.add(edge);
+      stage?.undo(() => {
+        filed -= stories.length;
+        bare -= plain;
+        for (const edge of stories) seen.delete(edge);
+      });
+      if (!trips(filed, bare)) return [];
+      const counts = { dropped: bare, checked: filed };
+      down.set(CATEGORY_ROW, counts);
+      stage?.undo(() => down.delete(CATEGORY_ROW));
+      return [[CATEGORY_ROW, counts]];
+    },
+    takes(edges, rows) {
+      turn();
+      const found = edges.map((edge) => [edge, rows.filter((row) => row.action === 'drop-node' && rowMatches(row, edge)).map((row) => row.id)]);
+      const [stories, plain] = tally(found);
+      const pausing = trips(filed + stories.length, bare + plain) ? new Set([...down.keys(), CATEGORY_ROW]) : down;
+      return found.filter(([, ids]) => ids.some((id) => !pausing.has(id))).map(([edge]) => edge);
+    },
+    paused() {
+      turn();
+      return down;
+    },
+    resume(id) {
+      down.delete(id);
     },
   };
 }

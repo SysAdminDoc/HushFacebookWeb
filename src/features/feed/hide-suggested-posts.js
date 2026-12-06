@@ -11,9 +11,11 @@
 // then. The data rows leave it, and ownGroupsRule passes its group to the page check, which
 // leaves a post whose heading links to that group. Feed posts carry no post id at rest, so
 // the group it links to is what the two layers share. The groups are never in Diagnostics.
+// When most of what Facebook files as suggested on a feed page has no Follow or Join button, the
+// suggested category row pauses there with a notice (createSuggestionGuard in ad-markers.js).
 
-import { adMarkerFor, adRule, FEEDS, groupInHref, markersFor, ownGroupsRule } from './ad-markers.js';
-import { guardTakes } from './feed-guard.js';
+import { adRule, FEEDS, groupInHref, markersFor, ownGroupsRule } from './ad-markers.js';
+import { guardTakes, suggestionGuard } from './feed-guard.js';
 import { CANDIDATE_SELECTOR } from '../../core/dom/posts.js';
 import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { normalizeText, visibleText } from '../../core/dom/visible-text.js';
@@ -56,7 +58,7 @@ export default {
   description: "Hides posts from Pages, people and groups you don't follow that Facebook mixes into Home and your groups feed. It also takes the group suggestion rows off Home. People you may know has its own switch.",
   default: true,
 
-  setup({ net, router, posts, hider, storage, settings, diagnostics, enabled }) {
+  setup({ net, router, posts, hider, log, toast, storage, settings, diagnostics, enabled }) {
     const data = new Map();
     const page = new Map();
     const ownGroups = new Set();
@@ -66,9 +68,11 @@ export default {
 
     if (net) {
       // The runaway guard leaves this switch out (suggestions fill much of Home), but the stories
-      // it takes come off the guard's count, so they can't make an ad field look rare.
+      // it takes come off the guard's count, so they can't make an ad field look rare. Its own
+      // check goes by the buttons, and a row it pauses gives its stories back to the count.
+      const checks = suggestionGuard({ router, storage, log, toast, title: 'Hide suggested posts' });
       const rows = markersFor('hideSuggestedPosts').rows;
-      guardTakes({ net, router, storage }, (stories) => (enabled() ? stories.filter((edge) => adMarkerFor(edge, rows)) : []));
+      guardTakes({ net, router, storage }, (stories) => (enabled() ? checks.guard.takes(stories, rows) : []));
       // A suggestion Facebook drew on the server stays in the data and is hidden on the page.
       const onDrawn = hideDrawnPosts({ posts, hider, router, settings, enabled, reason: 'Suggested', onHide: (signal) => {
         tally(page, signal);
@@ -77,7 +81,7 @@ export default {
       net.transformResponses(adRule('hideSuggestedPosts', enabled, (fired) => {
         for (const id of fired) tally(data, id);
         changed();
-      }, { route, diagnostics, reason: 'Suggested', onDrawn }));
+      }, { route, diagnostics, reason: 'Suggested', onDrawn, ...checks }));
       net.transformResponses(ownGroupsRule('hideSuggestedPosts-own-groups', enabled, (groups) => {
         own.data++;
         for (const group of groups) {

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixtureLines, parseLine } from './helpers/fixtures.js';
-import { AD_MARKERS, adMarkerFor, createFeedGuard, feedEdges, GUARD_MIN, GUARD_SHARE, inScope } from '../src/features/feed/ad-markers.js';
+import { AD_MARKERS, adMarkerFor, CATEGORY_ROW, createFeedGuard, feedEdges, GUARD_MIN, GUARD_SHARE, inScope } from '../src/features/feed/ad-markers.js';
 import { walk, SKIP } from '../src/core/json-walk.js';
 import { parseRoute } from '../src/core/route.js';
 import { transformDocumentLine } from '../src/core/net/payload.js';
@@ -212,6 +212,69 @@ test("two rows of one switch standing down on the same answer give one notice, a
   assert.deepEqual(kept(switches.run(plain(n))), [null], 'dropping again here');
 });
 
+// The line with every story filed as a suggestion by Facebook's category, each given a cursor of its own.
+const filedAsSuggested = (line, n) => {
+  const doc = parseLine(line);
+  walk(doc, (value) => {
+    if (Array.isArray(value) || !('cursor' in value)) return undefined;
+    value.cursor = `${value.cursor}-${n}`;
+    value.cat_sensitive = { enc: null, cat: 'ENGAGEMENT' };
+    return SKIP;
+  });
+  return JSON.stringify(doc);
+};
+
+test("the Home captures' stories filed as suggested carry a Follow or Join button, so they never trip Hide suggested posts' own check", async () => {
+  const lines = await homeLines();
+  let filed = 0;
+  let bare = 0;
+  for (const [line] of lines) {
+    walk(parseLine(line), (value) => {
+      if (Array.isArray(value) || !('cursor' in value)) return undefined;
+      if (value.node && AD_MARKERS.find((row) => row.id === CATEGORY_ROW).match(value, value.node)) {
+        filed++;
+        if (!['follow_button', 'group_join', 'group_suggestions'].some((id) => AD_MARKERS.find((row) => row.id === id).match(value, value.node))) bare++;
+      }
+      return SKIP;
+    });
+  }
+  assert.ok(filed > 0, 'the captures hold stories filed as suggested');
+  assert.equal(bare, 0);
+  const switches = startSwitches();
+  for (let pass = 0; pass < GUARD_MIN; pass++) for (const [line, ctx] of lines) switches.run(line, ctx);
+  assert.deepEqual(switches.toasts, []);
+});
+
+test('when most of what Facebook files as suggested has no Follow or Join button, the suggested category row stands down there with a notice, and the buttons still go', async () => {
+  const [follow, organic] = await fixtureLines('CometNewsFeedPaginationQuery.jsonl');
+  const storage = memoryStorage();
+  const switches = startSwitches({ storage });
+  const shown = [];
+  let n = 0;
+  while (n < GUARD_MIN + 4) shown.push(...kept(switches.run(filedAsSuggested(organic, n++))));
+  assert.equal(shown.slice(0, GUARD_MIN - 1).every((id) => id === null), true, 'dropped while fewer than GUARD_MIN came');
+  assert.equal(shown.slice(GUARD_MIN - 1).every((id) => id !== null), true, 'kept from the answer that tripped it on');
+  assert.deepEqual(switches.toasts.map(({ message }) => message.split('.')[0]), ['Hide suggested posts was about to hide 12 posts here with no Follow or Join button']);
+  assert.deepEqual(switches.toasts[0].options.actions.map((action) => action.label), ['Keep hiding']);
+  assert.deepEqual(switches.warnings.filter((message) => message.includes('paused')), ["Data row suggested category of Hide suggested posts read 12 suggested posts on this page and 12 had no Follow or Join button, so it's paused here"]);
+  assert.deepEqual(kept(switches.run(filedAsSuggested(follow, n++))), [null], 'a Follow suggestion still goes');
+  switches.toasts[0].options.actions[0].run();
+  assert.deepEqual(storage.values.get('feedGuard.kept'), [CATEGORY_ROW]);
+  assert.deepEqual(kept(switches.run(filedAsSuggested(organic, n))), [null], 'dropping again here');
+});
+
+test("a suggested category row Hide suggested posts' check pauses in the same answer gives its stories back before Hide sponsored posts counts them", async () => {
+  const organic = await organicLine();
+  const edges = [];
+  for (let n = 0; n < GUARD_MIN; n++) edges.push({ ...firstStory(withField(organic, n)), cursor: `o${n}` });
+  for (let n = 0; n < GUARD_MIN; n++) edges.push({ ...firstStory(filedAsSuggested(organic, n)), cursor: `b${n}` });
+  const switches = startSwitches();
+  const out = kept(switches.run(answerOf(edges)));
+  assert.equal(out.slice(0, GUARD_MIN).every((id) => id === null), true, '12 of the 24 that show is under the share, so the ad field still goes');
+  assert.equal(out.slice(GUARD_MIN).every((id) => id !== null), true, 'the stories filed as suggested with no button stay');
+  assert.deepEqual(switches.toasts.map(({ message }) => message.split('.')[0]), ['Hide suggested posts was about to hide 12 posts here with no Follow or Join button']);
+});
+
 // A story posted a month before the capture, which Hide old posts at 3 days takes.
 const aged = (node) => {
   const month = 30 * 86400;
@@ -260,6 +323,13 @@ test('stories drawn on the server that a switch leaves for the page to hide come
   const switches = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600, page });
   assert.equal(kept(switches.run(drawn, inline)).every((id) => id !== null), true, 'drawn stories keep their nodes');
   assert.deepEqual(switches.toasts.map(({ message }) => message.split('.')[0]), ['Hide sponsored posts was about to hide 12 of the 12 posts here']);
+});
+
+test('a feed page where half of what Facebook files as suggested has a button keeps dropping all of it', async () => {
+  const [follow, organic] = await fixtureLines('CometNewsFeedPaginationQuery.jsonl');
+  const switches = startSwitches();
+  for (let n = 0; n < GUARD_MIN * 2 + 2; n++) assert.deepEqual(kept(switches.run(filedAsSuggested(n % 2 ? organic : follow, n))), [null], `story ${n}`);
+  assert.deepEqual(switches.toasts, []);
 });
 
 test('Hide suggested posts is left out of the share: a feed of nothing but suggestions stays hidden, with no notice', async () => {

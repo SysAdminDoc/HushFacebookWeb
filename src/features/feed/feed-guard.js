@@ -3,9 +3,10 @@
 // People you may know, Facebook's own cards), so the stories are counted once. When
 // one of a switch's rows stands down, the log names the row and a notice names the switch, with
 // Keep hiding, which puts the row back here and keeps it from standing down again. Storage keeps
-// those rows by id, never a post.
+// those rows by id, never a post. Hide suggested posts has a check of its own
+// (createSuggestionGuard) with the same notice, Keep hiding and kept list.
 
-import { createFeedGuard } from './ad-markers.js';
+import { createFeedGuard, createSuggestionGuard } from './ad-markers.js';
 import { t } from '../../core/i18n.js';
 
 const KEPT_KEY = 'feedGuard.kept';
@@ -66,6 +67,22 @@ export function feedGuard({ net, router, storage, log, toast, title }) {
       const dropped = Math.max(...fresh.map(([, counts]) => counts.dropped));
       const { checked } = fresh[0][1];
       notify(toast, guard, fresh, t("{feature} was about to hide {dropped} of the {checked} posts here. That looks like a change on Facebook's side, so part of it is paused on this page.", { feature: t(title), dropped, checked }));
+    },
+  };
+}
+
+// Hide suggested posts' guard and onStandDown, for its adRule.
+export function suggestionGuard({ router, storage, log, toast, title }) {
+  const guard = keeping(createSuggestionGuard({ route: () => router?.current(), kept: (id) => keptRows(storage).includes(id) }), storage);
+  return {
+    guard,
+    onStandDown(fresh) {
+      for (const [id, { dropped, checked }] of fresh) {
+        log?.warn(`Data row ${id} of ${title} read ${checked} suggested posts on this page and ${dropped} had no Follow or Join button, so it's paused here`);
+      }
+      if (!fresh.length) return;
+      const [[, { dropped }]] = fresh;
+      notify(toast, guard, fresh, t("{feature} was about to hide {dropped} posts here with no Follow or Join button. That looks like a change on Facebook's side, so part of it is paused on this page.", { feature: t(title), dropped }));
     },
   };
 }

@@ -1099,6 +1099,7 @@
   },
   "{feature} couldn't start": "Не удалось запустить функцию «{feature}»",
   "{feature} was about to hide {dropped} of the {checked} posts here. That looks like a change on Facebook's side, so part of it is paused on this page.": "Функция «{feature}» собиралась скрыть {dropped} из {checked} публикаций на странице. Похоже, Facebook что-то изменил, поэтому здесь она частично приостановлена.",
+  "{feature} was about to hide {dropped} posts here with no Follow or Join button. That looks like a change on Facebook's side, so part of it is paused on this page.": "Функция «{feature}» собиралась скрыть здесь публикации без кнопок «Подписаться» и «Вступить», всего {dropped}. Похоже, Facebook что-то изменил, поэтому здесь она частично приостановлена.",
   "{feature}: its styles couldn't be built": "{feature}: не удалось собрать стили",
   "{keeper} didn't give back what HushFacebook Web just saved, so your settings may not be saving.": "{keeper}: не вернулось то, что HushFacebook Web только что сохранил, поэтому настройки, возможно, не сохраняются.",
   "{keeper} didn't keep what HushFacebook Web saved on {day}. If you didn't reinstall the script or clear its storage since then, your settings may not be saving.": "{keeper}: не сохранилось то, что HushFacebook Web записал {day}. Если вы с тех пор не переустанавливали скрипт и не очищали его хранилище, настройки, возможно, не сохраняются.",
