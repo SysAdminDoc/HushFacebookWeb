@@ -28,24 +28,27 @@ export { MAX_JOIN_BYTES };
 // A long HD video on a slow connection takes minutes, and the limit covers the whole transfer.
 const TIMEOUT = 600000;
 const JPEG = /\.jpe?g$/i;
-const RESERVED = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*']);
+// The tilde too: on Windows Chrome's downloads refuse one in a name that could be a short 8.3
+// name ("a~b.jpg").
+const RESERVED = new Set(['<', '>', ':', '"', '/', '\\', '|', '?', '*', '~']);
 
-// Control characters, zero-width marks, soft hyphens, direction marks and overrides (which can
-// hide a name's real ending), and the tag characters inside flag emoji, which Chrome's
-// downloads refuse.
-function invisible(code) {
-  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0xad || code === 0x61c || code === 0x180e
-    || (code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2060 && code <= 0x206f)
-    || code === 0xfeff || (code >= 0xfff9 && code <= 0xfffb) || (code >= 0xe0000 && code <= 0xe007f);
-}
+// What Chrome's downloads refuse anywhere in a name (IsFilenameLegal in Chromium's
+// base/i18n/file_util_icu.cc): control and format characters, the second taking in zero-width
+// marks, soft hyphens, direction marks and overrides (which can hide a name's real ending) and
+// the tag characters inside flag emoji, and the noncharacters.
+const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
+const invisible = (char) => {
+  const code = char.codePointAt(0);
+  return CONTROL_OR_FORMAT.test(char) || (code >= 0xfdd0 && code <= 0xfdef) || (code & 0xfffe) === 0xfffe;
+};
 
 // "Pat Example video 1234 HD.mp4". Characters Windows or macOS won't take become spaces.
 export function fileName(parts, extension) {
   const joined = parts.filter(Boolean).join(' ').normalize('NFC');
   let clean = '';
-  for (const char of joined) clean += RESERVED.has(char) || invisible(char.codePointAt(0)) ? ' ' : char;
-  // A leading dot or tilde would make a hidden or backup file.
-  const base = clean.replace(/\s+/g, ' ').trim().replace(/^[.~ ]+/, '');
+  for (const char of joined) clean += RESERVED.has(char) || invisible(char) ? ' ' : char;
+  // A leading dot would make a hidden file.
+  const base = clean.replace(/\s+/g, ' ').trim().replace(/^[. ]+/, '');
   const cut = [...base].slice(0, 100).join('').trim().replace(/[. ]+$/, '');
   // Windows keeps CON, NUL, COM1 and the like for devices, and the downloads refuse them.
   const safe = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cut) ? `Facebook ${cut}` : cut;

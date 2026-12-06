@@ -867,10 +867,14 @@ test("in Firefox a private window's download is filed with that window", async (
 test('downloads refuse a file name with a control character or a path in it', async () => {
   const { context, calls } = worker();
   const url = 'https://scontent.xx.fbcdn.net/v/a.jpg';
-  for (const code of [0x00, 0x1f, 0x7f, 0x9f, 0x202e]) {
+  // Chromium's IsFilenameLegal refuses every control and format character and noncharacter.
+  for (const code of [0x00, 0x1f, 0x7f, 0x9f, 0x202e, 0x600, 0x110bd, 0xfdd0, 0xfffe, 0x10ffff]) {
     await assert.rejects(context.save({ url, name: `Pat${String.fromCodePoint(code)}photo.jpg` }), /not safe/, `U+${code.toString(16)}`);
   }
-  await assert.rejects(context.save({ url, name: 'Pat/photo.jpg' }), /not safe/);
+  // And whitespace, dots and tildes at the ends, and on Windows a tilde in a name that could be a short name.
+  for (const name of ['Pat/photo.jpg', ' Pat.jpg', `${String.fromCodePoint(0x3000)}Pat.jpg`, '~Pat.jpg', 'a~b.jpg']) {
+    await assert.rejects(context.save({ url, name }), /not safe/, name);
+  }
   assert.equal(calls.downloads.length, 0);
 });
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.0.62 (2026-12-05, unreleased)
+
+* Saving a photo or video whose name had a tilde or one of a few invisible formatting marks in it could fail in Chrome. Those turn into spaces now, like the other characters a file name can't have.
+
 ## v0.0.61 (2026-12-05, unreleased)
 
 * In Chrome, the extension now fetches the photos and joined videos you save by itself, outside Facebook's page, so Facebook's own scripts never see that second download. If that doesn't work it falls back to the old way and the file still saves. Chrome asks for one new permission for this, access to fbcdn.net, Facebook's file server. Firefox works as before.

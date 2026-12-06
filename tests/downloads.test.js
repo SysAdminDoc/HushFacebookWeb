@@ -523,6 +523,16 @@ test('file names lose characters a file system or a reader could trip on', () =>
   assert.equal(fileName(['Connie', 'photo'], 'jpg'), 'Connie photo.jpg');
 });
 
+test("file names keep clear of every character Chrome's downloads refuse", () => {
+  // Chromium's IsFilenameLegal (base/i18n/file_util_icu.cc) refuses every format character and
+  // noncharacter anywhere, and on Windows a tilde in a name that could be a short 8.3 name.
+  for (const code of [0x600, 0x6dd, 0x70f, 0x8e2, 0x110bd, 0x13430, 0x1d173, 0xfdd0, 0xfdef, 0xfffe, 0x1ffff, 0x10ffff]) {
+    assert.equal(fileName([`Pat${String.fromCodePoint(code)}Example`], 'jpg'), 'Pat Example.jpg', `U+${code.toString(16)}`);
+  }
+  assert.equal(fileName(['a~b'], 'jpg'), 'a b.jpg', 'a short name with a tilde');
+  assert.equal(fileName(['Pat ~ Example'], 'jpg'), 'Pat Example.jpg');
+});
+
 function fakeDoc() {
   const clicks = [];
   return {

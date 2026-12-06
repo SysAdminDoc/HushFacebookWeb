@@ -1142,16 +1142,19 @@ function savable(url) {
     && SAVABLE.test(parsed.hostname);
 }
 
-// C0 and C1 control characters, checked by code point rather than as a regex range of them.
-const hasControl = (name) => [...name].some((char) => {
+// What Chrome's downloads refuse in a name (IsFilenameLegal in Chromium's
+// base/i18n/file_util_icu.cc): control and format characters and noncharacters anywhere, and
+// whitespace, dots and tildes at the ends. On Windows it refuses a tilde in a name that could be
+// a short 8.3 name, and fileName (src/core/download.js) never makes one, so none passes here.
+const hasRefused = (name) => [...name].some((char) => {
   const code = char.codePointAt(0);
-  return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
+  return /[\p{Cc}\p{Cf}]/u.test(char) || (code >= 0xfdd0 && code <= 0xfdef) || (code & 0xfffe) === 0xfffe;
 });
 
 function validFilename(name) {
   if (typeof name !== 'string' || !name || name !== name.normalize('NFC') || utf8Bytes(name, 512) > 512) return false;
-  if (name.startsWith('.') || name.startsWith('~') || /[. ]$/.test(name) || !MEDIA_ENDING.test(name)) return false;
-  if (hasControl(name) || /[\\/:*?"<>|\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/u.test(name)) return false;
+  if (/^[\s.~]/u.test(name) || /[\s.]$/u.test(name) || !MEDIA_ENDING.test(name)) return false;
+  if (hasRefused(name) || /[\\/:*?"<>|~]/.test(name)) return false;
   return !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
 }
 
