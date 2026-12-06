@@ -1,58 +1,37 @@
 # Changelog
 
-## v0.0.62 (2026-12-05, unreleased)
+## v0.0.62 (2026-12-05)
 
-* Hide sponsored posts, Hide AI-detected posts, Hide People you may know and Hide Facebook's own cards and tips now step aside on a feed page when one of their checks starts matching most of it. That usually means Facebook put the field it reads on ordinary posts, and before this the feed would just go empty. A notice names the switch and how many posts it was about to hide, and Keep hiding puts it back for good if you'd rather it kept going. The next feed page starts fresh. Posts your other switches hide, like suggested or old posts, don't count toward it.
-* Hide suggested posts has a check of its own. Nearly everything Facebook marks as suggested carries a Follow or Join button, so when most of what it marks on a feed page has neither, Hide suggested posts stops going by that mark there and says so, with Keep hiding. Posts with those buttons still go.
-* Saving a photo or video whose name had a tilde or one of a few invisible formatting marks in it could fail in Chrome. Those turn into spaces now, like the other characters a file name can't have.
-* Closing a tab while the extension was still saving a file it fetched kept that file in memory until Chrome restarted. It's let go of when the save ends now.
-* A video saved as one file through the page keeps to the transfer limit now, the way a video in two parts already did, so a very long one can't fill the tab's memory.
-* Adding the activity kept from before accounts were separate no longer writes over a video spot another tab saved at the same moment.
-* When a save fails, the reason now reads in your language, the extension's own reasons and a server's error number included. So does the reason a filter line was skipped. Both used to show up in English.
-* An error notice names the rule or switch that broke in your language. It used to just say something went wrong.
-* A backup this version can't use is refused in your language, and Diagnostics' log keeps the English, like the rest of the log.
-* Keep posts you hide hidden counts a kept post Facebook draws into the spot another one held. Diagnostics' count used to skip it, though the post was still hidden.
-* A page of the feed that was too long to filter as it arrived gets filtered when Facebook reads it now. Hide sponsored posts and most other switches took it for the first screen's own posts and left them in, so an ad in it could show.
-* **Tooling:** ws 8.23.1 under the test tools, for GitHub's alert on the older one. It's build-time only and never reaches the script.
-* **Tooling:** The release notes stage leaves out bullets labeled Tooling or Docs, which stay here in the changelog.
+This release carries every change since 0.0.53, so 0.0.54 through 0.0.62. Most of it comes from #21, which asked for Select all chats (now with Archive), Download beside Share, Export lists, more Hide counts choices, Follow and Join buttons on profiles and Plainer pages. Pin tabs brings back the top bar tabs you pick (#18), Hide old posts is new under Your filters (#20), and encrypted chats stay looking unread too (#5). In Chrome, saves now fetch their files outside Facebook's page, so Chrome asks for one new permission, access to fbcdn.net. And when a feed switch suddenly matches most of a page, it steps aside and tells you, where before the feed just went empty.
 
-## v0.0.61 (2026-12-05, unreleased)
-
-* In Chrome, the extension now fetches the photos and joined videos you save by itself, outside Facebook's page, so Facebook's own scripts never see that second download. If that doesn't work it falls back to the old way and the file still saves. Chrome asks for one new permission for this, access to fbcdn.net, Facebook's file server. Firefox works as before.
-
-## v0.0.60 (2026-12-05, unreleased)
-
-* Hide kinds of notifications has a new Hide pop-up notifications choice, off to start. It takes away the card that pops up in the corner when a notification comes in while you're on Facebook, and the notification still waits under the bell. A kind you hide now takes its pop-up with it as well, so no empty card with only a close button is left behind.
-
-## v0.0.59 (2026-12-05, unreleased)
-
-* **Tooling:** cross-spawn 7.1.2 and minimatch 11.0.10 under ESLint, for GitHub's alerts on the older ones. Both are build-time only and never reach the script.
-
-## v0.0.58 (2026-12-05, unreleased)
-
+* Layout has a new Pin tabs switch (#18). Facebook gives each account a few top bar tabs and swaps them now and then, so Groups can be there one day and gone the next, script or no script. Pin tabs puts the ones you pick back as Facebook's own tabs, in the order Facebook uses, and they stay as you move around the site. Groups and Friends start picked. A pinned tab stays even if Hide tabs is set to take it off. It needs page mode.
+* Tools has a new Select all chats switch (#21). Facebook's Messages page already lets you pick chats and delete them together (choose Select chat in any chat's menu), but you had to tick them one by one. With the switch on, a Select all button sits above Facebook's Delete. It ticks every chat, loading the rest of the list as it goes, and then turns into Clear all. Nothing gets deleted until you press Delete yourself and answer Facebook's question.
 * Select all chats can archive now too (#21). Tick some chats, or press Select all, and an Archive button sits beside it. It moves each ticked chat to Archived chats through the chat's own menu, one a second, and reads Stop while it works. Facebook's bar only offers Mark as unread and Delete, so before this you had to archive chats one by one. They're all still there under Archived chats.
-
-## v0.0.57 (2026-12-05, unreleased)
-
 * The Feed page has a new Hide old posts switch under Your filters (#20). Pick 1, 3, 7 or 30 days and posts older than that stay out of Home and its Feeds. A share counts from when it was shared, not from when the post it shares went up. It starts off and needs page mode.
-* The Download button stays with its photo or video when Facebook moves a post without you scrolling (#21). A photo loading above it, See more opening a post or a comment box opening used to leave the button where the media had been, sitting over some other post until you moved the mouse. After you close the photo viewer with Escape, scrolling hands the button back to the mouse too, so it comes up on the next photo you point at.
 * Downloads has a new Download beside Share switch (#21). It adds a Download button after Share under each post with a photo or video, and it saves the same file the floating Download button does. Facebook's row shows icons with no words these days, so the button does too, unless Share shows its word.
 * Downloads has a new Export lists switch (#21). Open the people and Pages you follow, your friends, your followers, your blocked list or your saved items, and a small bar comes up to save that list as a .txt or .csv file. Load all keeps scrolling the list for you until nothing new comes in. The switch's card links to each list, and a Following list at a "followings" address works as well.
 * Hide counts has two more choices, both off to start (#21). One takes the Like and React buttons off posts and the other takes them off comments. The rest of the row stays where it was.
 * Hide Follow and Join buttons can take Add friend, Follow and Subscribe buttons off profiles, Pages, lists and search results now (#21). Each kind is its own choice and starts off. Follow and Join beside names in posts work as before.
 * Layout has a new Plainer pages switch (#21). Posts written on a colored background read as ordinary text. Profile pictures lose the ring that marks a story, though clicking one still opens it. On Friends and Following lists it can also drop the line about work or school under each name, and every part has its own choice.
-
-## v0.0.56 (2026-11-30, unreleased)
-
-* Tools has a new Select all chats switch (#21). Facebook's Messages page already lets you pick chats and delete them together (choose Select chat in any chat's menu), but you had to tick them one by one. With the switch on, a Select all button sits above Facebook's Delete. It ticks every chat, loading the rest of the list as it goes, and then turns into Clear all. Nothing gets deleted until you press Delete yourself and answer Facebook's question.
-
-## v0.0.55 (2026-11-25, unreleased)
-
+* Hide kinds of notifications has a new Hide pop-up notifications choice, off to start. It takes away the card that pops up in the corner when a notification comes in while you're on Facebook, and the notification still waits under the bell. A kind you hide now takes its pop-up with it as well, so no empty card with only a close button is left behind.
+* In Chrome, the extension now fetches the photos and joined videos you save by itself, outside Facebook's page, so Facebook's own scripts never see that second download. If that doesn't work it falls back to the old way and the file still saves. Chrome asks for one new permission for this, access to fbcdn.net, Facebook's file server. Firefox works as before.
+* Hide sponsored posts, Hide AI-detected posts, Hide People you may know and Hide Facebook's own cards and tips now step aside on a feed page when one of their checks starts matching most of it. That usually means Facebook put the field it reads on ordinary posts, and before this the feed would just go empty. A notice names the switch and how many posts it was about to hide, and Keep hiding puts it back for good if you'd rather it kept going. The next feed page starts fresh. Posts your other switches hide, like suggested or old posts, don't count toward it.
+* Hide suggested posts has a check of its own. Nearly everything Facebook marks as suggested carries a Follow or Join button, so when most of what it marks on a feed page has neither, Hide suggested posts stops going by that mark there and says so, with Keep hiding. Posts with those buttons still go.
 * Keep chats you open looking unread works on end-to-end encrypted chats now (#5). Opening one sends its read receipt the same way a plain chat does, and Hide read receipts was already holding it back. The chat list part only looked for plain chats, though, so an encrypted one showed as read until you reloaded. The switch's description now says what it covers on those chats.
-
-## v0.0.54 (2026-11-25, unreleased)
-
-* Layout has a new Pin tabs switch (#18). Facebook gives each account a few top bar tabs and swaps them now and then, so Groups can be there one day and gone the next, script or no script. Pin tabs puts the ones you pick back as Facebook's own tabs, in the order Facebook uses, and they stay as you move around the site. Groups and Friends start picked. A pinned tab stays even if Hide tabs is set to take it off. It needs page mode.
+* The Download button stays with its photo or video when Facebook moves a post without you scrolling (#21). A photo loading above it, See more opening a post or a comment box opening used to leave the button where the media had been, sitting over some other post until you moved the mouse. After you close the photo viewer with Escape, scrolling hands the button back to the mouse too, so it comes up on the next photo you point at.
+* A page of the feed that was too long to filter as it arrived gets filtered when Facebook reads it now. Hide sponsored posts and most other switches took it for the first screen's own posts and left them in, so an ad in it could show.
+* Keep posts you hide hidden counts a kept post Facebook draws into the spot another one held. Diagnostics' count used to skip it, though the post was still hidden.
+* Saving a photo or video whose name had a tilde or one of a few invisible formatting marks in it could fail in Chrome. Those turn into spaces now, like the other characters a file name can't have.
+* Closing a tab while the extension was still saving a file it fetched kept that file in memory until Chrome restarted. Now the memory is freed when the save ends.
+* A video saved as one file through the page keeps to the transfer limit now, the way a video in two parts already did, so a very long one can't fill the tab's memory.
+* Adding the activity kept from before accounts were separate no longer writes over a video spot another tab saved at the same moment.
+* When a save fails, the reason now reads in your language, the extension's own reasons and a server's error number included. So does the reason a filter line was skipped. Both used to show up in English.
+* An error notice names the rule or switch that broke in your language. It used to just say something went wrong.
+* A backup this version can't use is refused in your language, and Diagnostics' log keeps the English, like the rest of the log.
+* **Tooling:** cross-spawn 7.1.2 and minimatch 11.0.10 under ESLint, for GitHub's alerts on the older ones. Both are build-time only and never reach the script.
+* **Tooling:** ws 8.23.1 under the test tools, for GitHub's alert on the older one. It's build-time only and never reaches the script.
+* **Tooling:** The release notes stage leaves out bullets labeled Tooling or Docs, which stay here in the changelog.
+* **Tooling:** The settings panel's code is split into smaller files. Nothing you see changes.
 
 ## v0.0.53 (2026-11-24)
 
