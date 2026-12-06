@@ -57,7 +57,7 @@ test("a button or field that can't be used right now looks it, and doesn't light
   assert.match(ruleFor('.button.primary:disabled:hover'), /filter: none;/);
 });
 
-// The stacks move into the dialog while it's open (moveStacks in panel.js) and cover the bottom
+// The stacks move into the dialog while it's open (moveStacks in toasts.js) and cover the bottom
 // of the page there, so a control Tab scrolls to while one is up has to stop above them, by as
 // much as they cover (panel.js measures it; the browser run checks two notices on a phone).
 test('a control you Tab to in the open panel scrolls clear of the notices', () => {
