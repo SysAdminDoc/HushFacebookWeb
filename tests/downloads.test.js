@@ -591,6 +591,18 @@ test("the manager's download is tried first, and a fetched copy is saved when it
   assert.deepEqual(fetched, [], 'a final error starts no fallback');
 });
 
+test("the page's fetch of a single file keeps to the transfer limit too", async () => {
+  const win = { fetch: async () => new Response('y'.repeat(100)) };
+  for (const name of ['big.mp4', 'big.jpg']) {
+    const doc = fakeDoc();
+    await assert.rejects(saveFile({ url: 'https://v.example.invalid/a', name, api: {}, doc, win, byteLimit: 10 }), /went past the transfer limit/, name);
+    assert.deepEqual(doc.clicks, [], name);
+  }
+  const doc = fakeDoc();
+  assert.equal(await saveFile({ url: 'https://v.example.invalid/a', name: 'small.mp4', api: {}, doc, win, byteLimit: 100 }), 'link');
+  assert.deepEqual(doc.clicks, ['small.mp4']);
+});
+
 test('a save the reloaded extension could not take says so when the fallback fails too, and still saves when it works', async () => {
   const gone = (options) => options.onerror({ error: 'Extension context invalidated.', code: EXTENSION_RELOADED });
   const refused = (options) => (options.onload({ status: 403, response: null }), {});

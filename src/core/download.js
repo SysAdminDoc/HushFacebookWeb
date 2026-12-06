@@ -240,8 +240,10 @@ export function startSave({ url, parts = null, name, api = {}, doc = globalThis.
       throw managerFailed;
     }
   };
+  // The transfer limit holds here too, so a long video served whole can't fill the tab's memory.
   const fetchAndLink = async (clean) => {
-    const served = await attempt(fetchBlob(url, { request: api.request, win, timeout: deadline, type: clean ? 'arraybuffer' : 'blob' }));
+    const budget = transferBudget(byteLimit);
+    const served = await attempt(fetchBlob(url, { request: api.request, win, timeout: deadline, type: clean ? 'arraybuffer' : 'blob', budget }));
     if (over) return undefined;
     let file = served;
     if (clean) {

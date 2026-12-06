@@ -93,6 +93,7 @@ export function fetchBlob(url, { request, win, timeout, type = 'blob', budget, p
           budget.observe(part, bytes);
           chunks.push(next.value);
         }
+        if (type !== 'arraybuffer') return new (win.Blob ?? Blob)(chunks);
         const result = new Uint8Array(bytes);
         let offset = 0;
         for (const chunk of chunks) {
