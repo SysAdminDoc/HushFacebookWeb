@@ -3,6 +3,7 @@
 ## v0.0.62 (2026-12-05, unreleased)
 
 * Saving a photo or video whose name had a tilde or one of a few invisible formatting marks in it could fail in Chrome. Those turn into spaces now, like the other characters a file name can't have.
+* Closing a tab while the extension was still saving a file it fetched kept that file in memory until Chrome restarted. It's let go of when the save ends now.
 
 ## v0.0.61 (2026-12-05, unreleased)
 

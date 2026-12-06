@@ -757,6 +757,23 @@ test('a fetch-save that fails tells its page, final when the page would fail the
   assert.deepEqual(recordsOf(current.session), {});
 });
 
+test("a fetch-save the browser is saving when its page closes still lets go of the document's file when the download ends", async () => {
+  const current = worker({ tabs: { 1: true } });
+  await answerOf(current, fetchPhoto());
+  const [photo] = startsOf(current.calls);
+  await answerOf(current, { type: 'offscreen:done', job: photo.job, href: OWN_BLOB }, offscreenPage);
+  current.listeners.removed.forEach((fn) => fn(1));
+  await settled();
+  assert.deepEqual(stopsOf(current.calls), [], 'the browser is still reading the file');
+  assert.deepEqual([recordsOf(current.session)[KEY]?.tab, recordsOf(current.session)[KEY]?.id], [null, 7]);
+  current.end(7, 'complete');
+  await settled();
+  assert.deepEqual(stopsOf(current.calls), [photo.job]);
+  assert.equal(current.calls.closed, 1);
+  assert.deepEqual(current.calls.told, [], 'no page left to tell');
+  assert.deepEqual(recordsOf(current.session), {});
+});
+
 test("without offscreen documents (Firefox), Facebook's file server or a document that starts, a fetch-save is refused and leaves nothing behind", async () => {
   const firefox = worker({ tabs: { 1: true }, offscreen: false, scheme: 'moz-extension' });
   assert.equal((await answerOf(firefox, fetchPhoto())).ok, false);

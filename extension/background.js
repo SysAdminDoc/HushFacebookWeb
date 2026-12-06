@@ -1638,8 +1638,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
         continue;
       }
       // A private window's download still going stays, with no page to tell, so it comes off
-      // the list when it ends. So does one whose id was never written down (recordFor).
-      if (record.secret && !GECKO && !record.ended) records[key] = { ...record, tab: null, document: null };
+      // the list when it ends. So does one whose id was never written down (recordFor), and a
+      // fetch-save the browser is saving, so the document lets go of its file when it ends.
+      if (!record.ended && ((record.secret && !GECKO) || fetchRecord(record))) records[key] = { ...record, tab: null, document: null };
       else delete records[key];
     }
   }).catch(() => {});
