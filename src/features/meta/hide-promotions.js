@@ -16,6 +16,7 @@
 import { later } from '../../core/net/payload.js';
 import { adRule } from '../feed/ad-markers.js';
 import { hideDrawnPosts } from '../feed/drawn-posts.js';
+import { feedGuard } from '../feed/feed-guard.js';
 
 export const MARKERS = ['"eligible_promotions"', '"jewel_qp"'];
 const LISTS = ['eligible_promotions', 'jewel_qp'];
@@ -50,7 +51,7 @@ export default {
   default: false,
   needsPage: true,
 
-  setup({ net, router, posts, hider, settings, enabled, diagnostics }) {
+  setup({ net, router, posts, hider, log, toast, storage, settings, enabled, diagnostics }) {
     let removed = 0;
     net.transformResponses({
       // Its own id: the hooks log a rule's first failure only, by id, and the Home rule below
@@ -79,7 +80,7 @@ export default {
     net.transformResponses(adRule('hidePromotions', enabled, (fired) => {
       removed += fired.length;
       diagnostics?.changed();
-    }, { route: () => router?.current(), diagnostics, reason: 'Promotion', onDrawn }));
+    }, { route: () => router?.current(), diagnostics, reason: 'Promotion', onDrawn, ...feedGuard({ net, router, storage, log, toast, title: "Hide Facebook's own cards and tips" }) }));
     diagnostics?.add('Cards and tips held back', () => String(removed));
   },
 };

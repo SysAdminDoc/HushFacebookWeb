@@ -39,7 +39,7 @@ import { storyFields } from '../../core/filters/story.js';
 import { watchCommentChecks } from '../../core/dom/comment-checks.js';
 import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { createPostMenuRow, menuPost } from '../../core/dom/post-menu.js';
-import { drawnEdges, inScope } from './ad-markers.js';
+import { drawnEdges, hideOnPage, inScope } from './ad-markers.js';
 import { drawnHere } from './drawn-posts.js';
 import { createReelSkipper, eachReel, reelFields, REELS } from './reel-skips.js';
 import { looksLikeCss } from '../../core/css-text.js';
@@ -585,7 +585,7 @@ export default {
           const live = unpaused(filter);
           if (!active(live)) return false;
           const decisions = [];
-          const reasons = pruneFiltered(doc, live, (story, reason) => decisions.push({ post: story.post_id ?? story.id, rule: 'Filter', detail: reason, layer: 'data' }), places?.size ? (edge) => places.has(edge) : undefined, search);
+          const reasons = pruneFiltered(doc, live, (story, reason) => decisions.push({ post: story.post_id ?? story.id, rule: 'Filter', detail: reason, layer: 'data' }), places?.size ? (edge) => places.has(edge) && hideOnPage(edge) : undefined, search);
           if (!reasons.length) return false;
           later(stage, () => {
             for (const decision of decisions) diagnostics?.decide(decision);

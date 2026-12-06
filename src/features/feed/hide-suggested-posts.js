@@ -12,7 +12,8 @@
 // leaves a post whose heading links to that group. Feed posts carry no post id at rest, so
 // the group it links to is what the two layers share. The groups are never in Diagnostics.
 
-import { adRule, FEEDS, groupInHref, ownGroupsRule } from './ad-markers.js';
+import { adMarkerFor, adRule, FEEDS, groupInHref, markersFor, ownGroupsRule } from './ad-markers.js';
+import { guardTakes } from './feed-guard.js';
 import { CANDIDATE_SELECTOR } from '../../core/dom/posts.js';
 import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { normalizeText, visibleText } from '../../core/dom/visible-text.js';
@@ -55,7 +56,7 @@ export default {
   description: "Hides posts from Pages, people and groups you don't follow that Facebook mixes into Home and your groups feed. It also takes the group suggestion rows off Home. People you may know has its own switch.",
   default: true,
 
-  setup({ net, router, posts, hider, settings, diagnostics, enabled }) {
+  setup({ net, router, posts, hider, storage, settings, diagnostics, enabled }) {
     const data = new Map();
     const page = new Map();
     const ownGroups = new Set();
@@ -64,6 +65,10 @@ export default {
     const route = () => router?.current();
 
     if (net) {
+      // The runaway guard leaves this switch out (suggestions fill much of Home), but the stories
+      // it takes come off the guard's count, so they can't make an ad field look rare.
+      const rows = markersFor('hideSuggestedPosts').rows;
+      guardTakes({ net, router, storage }, (stories) => (enabled() ? stories.filter((edge) => adMarkerFor(edge, rows)) : []));
       // A suggestion Facebook drew on the server stays in the data and is hidden on the page.
       const onDrawn = hideDrawnPosts({ posts, hider, router, settings, enabled, reason: 'Suggested', onHide: (signal) => {
         tally(page, signal);

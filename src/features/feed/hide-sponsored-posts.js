@@ -5,6 +5,7 @@
 // a fresh load of Home sends already drawn.
 
 import { adRule } from './ad-markers.js';
+import { feedGuard } from './feed-guard.js';
 import { hideDrawnPosts } from './drawn-posts.js';
 import { createLabelCache } from '../../core/dom/label-cache.js';
 import { watchSponsoredPosts } from './sponsored-dom.js';
@@ -29,7 +30,7 @@ export default {
   default: true,
   css: () => COLUMN_AD_CSS,
 
-  setup({ doc, net, router, posts, hider, log, settings, diagnostics, enabled }) {
+  setup({ doc, net, router, posts, hider, log, toast, storage, settings, diagnostics, enabled }) {
     const data = new Map();
     const page = new Map();
     const unread = new WeakSet();
@@ -52,7 +53,7 @@ export default {
       net.transformResponses(adRule('hideSponsoredPosts', enabled, (fired) => {
         for (const id of fired) data.set(id, (data.get(id) ?? 0) + 1);
         changed();
-      }, { diagnostics, reason: 'Sponsored', onDrawn }));
+      }, { route: () => router?.current(), diagnostics, reason: 'Sponsored', onDrawn, ...feedGuard({ net, router, storage, log, toast, title: 'Hide sponsored posts' }) }));
     }
     // Rule ids and the script's own signal names, so Copy report can carry them.
     diagnostics?.add('Ads taken out of the data', () => (net ? summary(data) : "Off: the script can't reach the page's data"), { shareable: true });

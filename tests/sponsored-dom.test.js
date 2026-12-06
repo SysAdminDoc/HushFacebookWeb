@@ -336,7 +336,7 @@ test('in page mode, an ad the data rules missed is hidden and logged once', () =
     doc, net: { transformResponses: (rule) => rules.push(rule) }, posts, hider, log,
     diagnostics: createDiagnostics(), settings: { subscribe() {} }, enabled: () => true,
   });
-  assert.equal(rules.length, 1, 'the data rule is still added');
+  assert.deepEqual(rules.map((rule) => rule.id), ['feedGuard', 'hideSponsoredPosts'], 'the data rule is still added, after the feed guard that counts for it');
   assert.equal(doc.querySelectorAll(`[${MARK}]`).length, 2);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /got past the data rules.*header label/);

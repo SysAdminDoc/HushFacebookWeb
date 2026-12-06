@@ -12,6 +12,7 @@
 import { adRule, FEEDS } from './ad-markers.js';
 import { cardPerson, PYMK_CSS, seeAllLink, watchPymk } from './pymk-boxes.js';
 import { hideDrawnPosts } from './drawn-posts.js';
+import { feedGuard } from './feed-guard.js';
 import { ownLinks } from '../../core/dom/posts.js';
 import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { hasPostParts } from '../../core/filters/page.js';
@@ -50,7 +51,7 @@ export default {
   ],
   css: (get) => (get('hidePeopleYouMayKnow.friendsPages') ? PYMK_CSS : ''),
 
-  setup({ doc, net, router, posts, hider, settings, diagnostics, enabled, option }) {
+  setup({ doc, net, router, posts, hider, log, toast, storage, settings, diagnostics, enabled, option }) {
     const changed = () => diagnostics?.changed();
     const route = () => router?.current();
     let rows = 0;
@@ -77,7 +78,7 @@ export default {
       net.transformResponses(adRule('hidePeopleYouMayKnow', enabled, (fired) => {
         rows += fired.length;
         changed();
-      }, { route, diagnostics, reason: REASON, onDrawn }));
+      }, { route, diagnostics, reason: REASON, onDrawn, ...feedGuard({ net, router, storage, log, toast, title: 'Hide People you may know' }) }));
     }
 
     if (posts && hider && router) {

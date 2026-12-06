@@ -94,13 +94,14 @@ test('in page mode the data rule is added, scoped to the feeds', () => {
     net: { transformResponses: (rule) => rules.push(rule) }, router: { current: () => parseRoute('https://www.facebook.com/') },
     posts: null, hider: null, diagnostics: createDiagnostics(), settings: { subscribe() {} }, enabled: () => true,
   });
-  assert.equal(rules.length, 2);
-  assert.deepEqual(rules[0].markers.sort(), [
+  // The runaway guard's counting rule comes first, since no guarded switch asked for it before.
+  assert.deepEqual(rules.map((rule) => rule.id), ['feedGuard', 'hideSuggestedPosts', 'hideSuggestedPosts-own-groups']);
+  assert.deepEqual(rules[1].markers.sort(), [
     '"CometFeedStoryFollowButtonStrategy"', '"ENGAGEMENT"', '"ENGAGEMENT_QP"', '"GroupJoinForumAction"', '"GroupsYouShouldJoinFeedUnit"',
     '"cat_sensitive":{"enc":"',
   ]);
-  assert.equal(rules[1].observe, true, 'the groups rule only reads');
-  assert.deepEqual(rules[1].markers, ['"GroupJoinForumAction"']);
+  assert.equal(rules[2].observe, true, 'the groups rule only reads');
+  assert.deepEqual(rules[2].markers, ['"GroupJoinForumAction"']);
 });
 
 // A story from a group with a Join action in its title, Facebook's category hashed from its

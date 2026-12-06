@@ -7,6 +7,7 @@
 
 import { adRule } from './ad-markers.js';
 import { hideDrawnPosts } from './drawn-posts.js';
+import { feedGuard } from './feed-guard.js';
 
 export default {
   id: 'hideAiPosts',
@@ -17,7 +18,7 @@ export default {
   default: false,
   needsPage: true,
 
-  setup({ net, router, posts, hider, settings, diagnostics, enabled }) {
+  setup({ net, router, posts, hider, log, toast, storage, settings, diagnostics, enabled }) {
     let dropped = 0;
     if (net) {
       // One word: the hider lists a post's reasons in its mark, split on spaces.
@@ -28,7 +29,7 @@ export default {
       net.transformResponses(adRule('hideAiPosts', enabled, (fired) => {
         dropped += fired.length;
         diagnostics?.changed();
-      }, { route: () => router?.current(), diagnostics, reason: 'AI label', onDrawn }));
+      }, { route: () => router?.current(), diagnostics, reason: 'AI label', onDrawn, ...feedGuard({ net, router, storage, log, toast, title: 'Hide AI-detected posts' }) }));
     }
     diagnostics?.add('AI-labeled posts taken out of the data', () => (net ? String(dropped) : "Off: the script can't reach the page's data"));
   },

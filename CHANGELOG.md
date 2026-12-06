@@ -2,6 +2,7 @@
 
 ## v0.0.62 (2026-12-05, unreleased)
 
+* Hide sponsored posts, Hide AI-detected posts, Hide People you may know and Hide Facebook's own cards and tips now step aside on a feed page when one of their checks starts matching most of it. That usually means Facebook put the field it reads on ordinary posts, and before this the feed would just go empty. A notice names the switch and how many posts it was about to hide, and Keep hiding puts it back for good if you'd rather it kept going. The next feed page starts fresh. Posts your other switches hide, like suggested or old posts, don't count toward it.
 * Saving a photo or video whose name had a tilde or one of a few invisible formatting marks in it could fail in Chrome. Those turn into spaces now, like the other characters a file name can't have.
 * Closing a tab while the extension was still saving a file it fetched kept that file in memory until Chrome restarted. It's let go of when the save ends now.
 * A video saved as one file through the page keeps to the transfer limit now, the way a video in two parts already did, so a very long one can't fill the tab's memory.

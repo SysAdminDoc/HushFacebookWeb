@@ -33,7 +33,7 @@ import { later } from '../../core/net/payload.js';
 import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { storyFields } from '../../core/filters/story.js';
 import { t } from '../../core/i18n.js';
-import { drawnEdges, inScope, matchId } from './ad-markers.js';
+import { drawnEdges, hideOnPage, inScope, matchId } from './ad-markers.js';
 import { drawnHere } from './drawn-posts.js';
 
 export const DAY = 24 * 60 * 60;
@@ -114,7 +114,7 @@ export function oldPostsRule({ enabled, cutoff, days = () => DEFAULT_AGE, route,
       if (!enabled() || !inScope({ scope: HOME_FEED }, ctx, route)) return false;
       const drawn = ctx.transport === 'json-parse' && !isAnswer(doc) ? drawnEdges(doc) : null;
       const stories = drawn?.size && onDrawn ? drawnStories(drawn) : [];
-      const keep = drawn?.size ? (edge) => drawn.has(edge) : undefined;
+      const keep = drawn?.size ? (edge) => drawn.has(edge) && (onDrawn ? hideOnPage(edge) : true) : undefined;
       const decisions = [];
       const signal = signalFor(days());
       const count = pruneOld(doc, cutoff(), {

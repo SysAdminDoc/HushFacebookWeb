@@ -173,6 +173,8 @@ const SAFE = {
   'features/comments/comment-order.js': ['order.english'],
   'features/downloads/button.js': ['failText'],
   'features/feed/filters.js': ['CSS_WARNING', 'error.line', 'error.reason', 'error.list', 'id', 'counts.matched', 'counts.checked', 'counts.layer'],
+  // A data row id from ad-markers.js, a switch's own title and two counts.
+  'features/feed/feed-guard.js': ['id', 'title', 'dropped', 'checked'],
   'features/feed/hide-sponsored-posts.js': ['signal', "corroborated ? ', with an ad button' : ''", 'unreadCount'],
   'features/games/sdk.js': ['message'],
   'core/start-features.js': ['feature.title'],

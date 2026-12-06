@@ -486,11 +486,12 @@ export function markersFor(feature) {
   return { rows, text: textOf(rows) };
 }
 
+const rowMatches = (row, value) => ((row.kind ?? 'edge') === 'edge' ? 'node' in value && row.match(value, value.node) : row.match(value));
+
 // The first row that says this value is an ad, or null.
 export function adMarkerFor(value, rows = AD_MARKERS) {
   if (!isObject(value)) return null;
-  const edge = 'node' in value;
-  return rows.find((row) => ((row.kind ?? 'edge') === 'edge' ? edge && row.match(value, value.node) : row.match(value))) ?? null;
+  return rows.find((row) => rowMatches(row, value)) ?? null;
 }
 
 // Whether a row may touch this answer. route() is the page the inline data arrived on. A row
@@ -530,6 +531,177 @@ export function drawnEdges(doc) {
   return places;
 }
 
+// The runaway guard. A row that would take most of a feed is far more likely Facebook putting a
+// field the row reads on ordinary stories (field names rotate, see the top of this file) than a
+// feed that really is mostly ads, and it would leave Home empty with no word. Once GUARD_MIN
+// stories have come on one feed page and a row has matched more than GUARD_SHARE of them, the row
+// stops dropping there until another feed page, and the switch says so
+// (cm68/facebook-sponsored-filter stands down at 70%). The Home captures' highest share for one
+// guarded row is in tests/feed-guard.test.js. Hide suggested posts isn't guarded: suggestions
+// were 269 of 517 live Home stories (2026-10-22, the suggested category row), so a feed that's
+// mostly suggestions is ordinary and a share can't tell it from a misfire. A post opened over the
+// feed keeps the page's count, as the filter fuse does (filters.js).
+export const GUARD_SHARE = 0.6;
+export const GUARD_MIN = 12;
+
+// A story or unit of a feed: Home sends Facebook's feed category on every edge (feed-category.js),
+// and a Story covers a feed that sends none. Notification rows and other lists carry cursors too.
+export const isFeedEdge = (value) => 'cat_sensitive' in value || 'category' in value || value.node?.__typename === 'Story';
+
+// The feed edges in one answer, not looking inside one, since a story's comments and attachments
+// carry cursors of their own. Live answers carry one edge each, streamed with a path, or a few in
+// the first page.
+function storiesIn(doc) {
+  const stories = [];
+  walk(doc, (value) => {
+    if (Array.isArray(value) || !('cursor' in value)) return undefined;
+    if (isFeedEdge(value)) stories.push(value);
+    return SKIP;
+  });
+  return stories;
+}
+export const feedEdges = (doc) => storiesIn(doc).length;
+
+// The stories drawn on the server (drawnEdges) that a switch keeps in the data for the page to
+// hide instead. They won't show either, so the runaway guard counts them as gone. Returns true, so
+// a prune's keep can mark and keep in one call.
+const onPage = new WeakSet();
+export const hideOnPage = (edge) => {
+  onPage.add(edge);
+  return true;
+};
+
+// Calls reset when a new feed page comes. A page that isn't a feed (a post opened over Home)
+// keeps the one before.
+function feedPage(route, reset) {
+  let page = null;
+  return () => {
+    const now = route?.();
+    if (!FEEDS.routes(now)) return;
+    const key = `${now.path}:${now.feed}`;
+    if (key === page) return;
+    page = key;
+    reset();
+  };
+}
+
+// One tab's guard, shared by the switches it covers. Each switch's rule only reads the answers
+// carrying its own markers (an AI label, a sponsored field), so the stories are counted by the
+// guard's own rule, which reads every feed answer and has to run before theirs. A story another
+// rule takes (Hide suggested posts, a filter) would never show, so it comes off the count:
+// suggestions are about half of Home, and counting them would let a row take every other story
+// and stay under the share. A switch the guard leaves out says which stories it takes
+// (alsoTakes), so those come off even before it reads the answer or when the page hides one.
+// see(found, own, stage) takes one switch's matches in one answer, [edge, ids of the rows that
+// matched it], and returns [id, { dropped, checked }] for each of own, that switch's rows, that
+// stands down because of them. Only the answer's own stories count, never one nested in a story.
+// Counts and stand-downs come undone with the answer when a rule fails on it (stage.undo), so a
+// pause always reaches the page with its notice. A switch that reads the answer later (Hide old
+// posts, a filter) can still take some of its stories, so once every rule has read it,
+// recheck(own) stands down a row the smaller count puts past the share and returns it the same
+// way. kept(id) names a row that never stands down.
+export function createFeedGuard({ route, share = GUARD_SHARE, min = GUARD_MIN, kept = () => false } = {}) {
+  let checked = 0;
+  // The stories of the answer being read, and every story a guarded row took.
+  let current = null;
+  const taken = new WeakSet();
+  // What switches the guard leaves out say they take (alsoTakes, given the stories still showing
+  // and returning the ones it takes): such a story won't show either, even before that switch
+  // reads the answer (Hide suggested posts runs after Hide sponsored posts) or when the page
+  // hides it instead. mine holds the stories the calling switch takes. A story drawn on the server
+  // keeps its node, so one a switch leaves for the page to hide is marked instead (hideOnPage).
+  const others = new Set();
+  const gone = (stories, mine) => {
+    if (!stories) return 0;
+    const open = [...stories].filter((edge) => !taken.has(edge) && !mine?.has(edge));
+    const away = new Set(open.filter((edge) => !('node' in edge) || onPage.has(edge)));
+    const showing = open.filter((edge) => !away.has(edge));
+    for (const takes of others) for (const edge of takes(showing)) away.add(edge);
+    return away.size;
+  };
+  const hits = new Map();
+  const down = new Map();
+  const turn = feedPage(route, () => {
+    checked = 0;
+    hits.clear();
+    down.clear();
+  });
+  const standDown = (own, counted, stage) => {
+    const fresh = [];
+    if (counted < min) return fresh;
+    for (const id of new Set(own)) {
+      const dropped = hits.get(id) ?? 0;
+      if (dropped <= counted * share || down.has(id) || kept(id)) continue;
+      const counts = { dropped, checked: counted };
+      down.set(id, counts);
+      stage?.undo(() => down.delete(id));
+      fresh.push([id, counts]);
+    }
+    return fresh;
+  };
+  return {
+    rule: {
+      id: 'feedGuard',
+      enabled: () => true,
+      markers: ['"cursor":'],
+      match: (ctx) => ctx.transport === 'json-parse' || ctx.path.startsWith('/api/graphql'),
+      transform(doc, ctx, stage) {
+        current = null;
+        if (!inScope({ scope: FEEDS }, ctx, route)) return false;
+        turn();
+        const stories = new Set(storiesIn(doc));
+        current = stories;
+        checked += stories.size;
+        stage?.undo(() => {
+          checked -= stories.size;
+          current = null;
+        });
+        // Once every rule has read the answer, what the others took comes off.
+        stage?.defer(() => {
+          checked -= gone(stories);
+          current = null;
+        });
+        return false;
+      },
+    },
+    see(found, own, stage) {
+      turn();
+      const stories = [];
+      for (const [edge, ids] of found) {
+        if (!current?.has(edge) || !ids.length) continue;
+        stories.push([edge, ids]);
+        for (const id of ids) {
+          hits.set(id, (hits.get(id) ?? 0) + 1);
+          stage?.undo(() => hits.set(id, hits.get(id) - 1));
+        }
+      }
+      const mine = new Set(stories.filter(([, ids]) => ids.some((id) => !down.has(id))).map(([edge]) => edge));
+      const fresh = standDown(own, checked - gone(current, mine), stage);
+      // A story a row still drops is the guard's to count, whatever reads the answer after.
+      for (const [edge, ids] of stories) if (ids.some((id) => !down.has(id))) taken.add(edge);
+      return fresh;
+    },
+    // Called once every rule has read the answer, when the stories the later ones took are off.
+    recheck(own) {
+      turn();
+      return standDown(own, checked);
+    },
+    // The rows standing down on this feed page.
+    paused() {
+      turn();
+      return down;
+    },
+    // Puts a row back on this page (Keep hiding).
+    resume(id) {
+      down.delete(id);
+    },
+    // takes(stories) returns the ones another switch takes, so they come off the count.
+    alsoTakes(takes) {
+      others.add(takes);
+    },
+  };
+}
+
 // The network rule for one switch: its rows, on every GraphQL answer and inline page blob
 // their scope allows. onPrune gets the ids of the rows that fired. With diagnostics and a
 // reason, each match goes on the Diagnostics decision list too. Both wait until the page gets
@@ -538,8 +710,10 @@ export function drawnEdges(doc) {
 // them for Overview without putting them on the decision list.
 // With onDrawn, an edge the server drew (drawnEdges) keeps its node, and onDrawn gets
 // [{ place, signal, posters }] for the page to hide those posts instead (drawn-posts.js). Without
-// it they're dropped too.
-export function adRule(feature, enabled, onPrune, { route, diagnostics, reason, onDrawn, posts, listed = true } = {}) {
+// it they're dropped too. With guard (createFeedGuard), the rows that drop posts are counted on
+// the feeds, a row that would take most of one steps aside there, and onStandDown gets what
+// guard.see returned, with what guard.recheck returns once every rule has read the answer.
+export function adRule(feature, enabled, onPrune, { route, diagnostics, reason, onDrawn, posts, listed = true, guard, onStandDown } = {}) {
   const { rows, text } = markersFor(feature);
   const noting = Boolean(diagnostics && reason);
   return {
@@ -558,15 +732,26 @@ export function adRule(feature, enabled, onPrune, { route, diagnostics, reason, 
       const kept = [];
       const keep = drawn?.size ? (row, value) => {
         const place = row.action === 'drop-node' ? drawn.get(value) : undefined;
-        if (place) kept.push({ place, signal: row.id, posters: storyFields(value.node).posters });
-        return Boolean(place);
+        if (!place) return false;
+        kept.push({ place, signal: row.id, posters: storyFields(value.node).posters });
+        return hideOnPage(value);
       } : undefined;
-      const fired = pruneAds(doc, active, report, keep);
-      if (!fired.length && !kept.length) return false;
+      let fresh = [];
+      const aside = guard && inScope({ scope: FEEDS }, ctx, route) ? (found) => {
+        const dropping = active.filter((row) => row.action === 'drop-node');
+        fresh = guard.see(found.map((value) => [value, dropping.filter((row) => rowMatches(row, value)).map((row) => row.id)]), dropping.map((row) => row.id), stage);
+        return guard.paused();
+      } : undefined;
+      const fired = pruneAds(doc, active, report, keep, aside);
+      if (!fired.length && !kept.length && !fresh.length) return false;
+      const own = aside && guard.recheck ? active.filter((row) => row.action === 'drop-node').map((row) => row.id) : null;
       later(stage, () => {
         for (const decision of decisions) diagnostics.decide(decision);
         if (fired.length) onPrune?.(fired);
         if (kept.length) onDrawn(kept);
+        // Every rule has read the answer by now, so what the later ones took is off the count.
+        const standing = own && (fired.length || kept.length) ? [...fresh, ...guard.recheck(own)] : fresh;
+        if (standing.length) onStandDown?.(standing);
       });
       return fired.length > 0;
     },
@@ -592,12 +777,22 @@ export function ownGroupsRule(id, enabled, onPost, { route } = {}) {
 // Applies each matching row's action. Returns the ids of the rows that fired, one entry per
 // match, so an empty list means nothing changed. report(row, value) hears each match before
 // it's changed. A match keep(row, value) says yes to is left as it is and not counted.
-export function pruneAds(doc, rows = AD_MARKERS, report, keep) {
-  const fired = [];
+// aside(matches), given every match before anything changes, returns the ids of rows to leave
+// out: a match of one of those goes to the next row that matches it, if any.
+export function pruneAds(doc, rows = AD_MARKERS, report, keep, aside) {
+  const found = [];
   walk(doc, (value) => {
     const row = adMarkerFor(value, rows);
     if (!row) return undefined;
-    if (keep?.(row, value)) return SKIP;
+    found.push([value, row]);
+    return SKIP;
+  });
+  const out = aside?.(found.map(([value]) => value));
+  const left = out?.size ? rows.filter((row) => !out.has(row.id)) : rows;
+  const fired = [];
+  for (const [value, first] of found) {
+    const row = left === rows ? first : adMarkerFor(value, left);
+    if (!row || keep?.(row, value)) continue;
     report?.(row, value);
     if (row.action === 'empty-list') {
       for (const [key, empty] of Object.entries(row.empty)) if (key in value) value[key] = Array.isArray(empty) ? [] : empty;
@@ -607,7 +802,6 @@ export function pruneAds(doc, rows = AD_MARKERS, report, keep) {
       for (const key of DROPPED_BY[row.action]) delete value[key];
     }
     fired.push(row.id);
-    return SKIP;
-  });
+  }
   return fired;
 }

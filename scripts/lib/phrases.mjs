@@ -38,6 +38,7 @@ export const PASS_THROUGH = new Map([
   ["src/ui/panel.js t(diagnostics.statusOf(node.getAttribute('data-status-for')) ?? '')", "a feature's status line (diagnostics.status), none so far"],
   ['src/ui/panel.js t(found.empty)', 'an empty link list, from the actions.links calls'],
   ['src/core/tasks.js t(result.phrase, { ...result.vars, keeper: t(KEEPER) })', "the storage check's phrases, read from english(phrase) in failure()"],
+  ['src/features/feed/feed-guard.js t(title)', "a feed switch's title, from the feature list"],
   ['src/core/log.js english(text, vars)', 'a logged phrase, collected from its log.error call'],
   ['src/ui/panel.js t(entry.phrase, vars)', 'a logged phrase, collected from its log.error call'],
   ['src/ui/panel.js t(entry.phrase)', 'a logged phrase, collected from its log.error call'],

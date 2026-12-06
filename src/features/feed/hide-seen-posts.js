@@ -13,7 +13,7 @@ import { watchPostChecks } from '../../core/dom/post-checks.js';
 import { watchSeen } from '../../core/dom/seen-watch.js';
 import { pageKeys, storyKeys } from '../../core/seen-keys.js';
 import { createSeenStore } from '../../core/seen-store.js';
-import { drawnEdges, inScope } from './ad-markers.js';
+import { drawnEdges, hideOnPage, inScope } from './ad-markers.js';
 import { FILTERED } from './filters.js';
 import { later } from '../../core/net/payload.js';
 import { t } from '../../core/i18n.js';
@@ -130,7 +130,7 @@ export default {
           // (live 2026-11-04, three loads of three with a seen post first). The page check hides
           // them by what they show, as it does without the data.
           const drawn = posts && hider && ctx.transport === 'json-parse' ? drawnEdges(doc) : null;
-          const keep = drawn?.size ? (edge) => drawn.has(edge) : undefined;
+          const keep = drawn?.size ? (edge) => drawn.has(edge) && hideOnPage(edge) : undefined;
           const count = pruneSeen(doc, isSeen, (story, key) => decisions.push({ post: story.post_id ?? story.id, rule: 'Seen', signal: matchedBy(key), layer: 'data' }), keep);
           if (!count) return false;
           later(stage, () => {

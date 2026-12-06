@@ -1066,6 +1066,7 @@
     "other": "{count} video spots"
   },
   "{feature} couldn't start": "{feature} couldn't start",
+  "{feature} was about to hide {dropped} of the {checked} posts here. That looks like a change on Facebook's side, so part of it is paused on this page.": "{feature} was about to hide {dropped} of the {checked} posts here. That looks like a change on Facebook's side, so part of it is paused on this page.",
   "{feature}: its styles couldn't be built": "{feature}: its styles couldn't be built",
   "{keeper} didn't give back what HushFacebook Web just saved, so your settings may not be saving.": "{keeper} didn't give back what HushFacebook Web just saved, so your settings may not be saving.",
   "{keeper} didn't keep what HushFacebook Web saved on {day}. If you didn't reinstall the script or clear its storage since then, your settings may not be saving.": "{keeper} didn't keep what HushFacebook Web saved on {day}. If you didn't reinstall the script or clear its storage since then, your settings may not be saving.",

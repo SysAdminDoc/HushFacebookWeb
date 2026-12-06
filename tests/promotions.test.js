@@ -57,8 +57,9 @@ test('the feature empties promotion lists through JSON.parse, drops Home promoti
     enabled: () => true,
     diagnostics: { add: (label, read) => rows.push([label, read]), changed() {}, decide: (decision) => decisions.push(decision) },
   });
-  const [rule, units] = rules;
-  assert.equal(rules.length, 2);
+  // The feed guard's counter (feed-guard.js) goes in just before the Home rule it counts for.
+  assert.deepEqual(rules.map((added) => added.id), ['hidePromotions:lists', 'feedGuard', 'hidePromotions']);
+  const [rule, , units] = rules;
   assert.notEqual(rule.id, units.id, 'each rule logs its own failures');
   assert.equal(rule.match({ transport: 'json-parse' }), true);
   assert.equal(rule.match({ transport: 'xhr' }), false);

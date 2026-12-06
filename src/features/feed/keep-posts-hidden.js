@@ -23,7 +23,7 @@ import { posterOf } from '../../core/filters/page.js';
 import { pageKeys, wordsKey } from '../../core/seen-keys.js';
 import { later } from '../../core/net/payload.js';
 import { t } from '../../core/i18n.js';
-import { drawnEdges, inScope } from './ad-markers.js';
+import { drawnEdges, hideOnPage, inScope } from './ad-markers.js';
 import { FILTERED } from './filters.js';
 import { pruneSeen } from './hide-seen-posts.js';
 
@@ -162,7 +162,7 @@ export default {
           // The stories Facebook drew on the server stay, or React throws #418 and draws Home
           // again (see hide-seen-posts.js). The page check hides those.
           const drawn = ctx.transport === 'json-parse' ? drawnEdges(doc) : null;
-          const keep = drawn?.size ? (edge) => drawn.has(edge) : undefined;
+          const keep = drawn?.size ? (edge) => drawn.has(edge) && hideOnPage(edge) : undefined;
           const count = pruneSeen(doc, isKept, (story, key) => decisions.push({ post: story.post_id ?? story.id, rule: REASON, signal: matchedBy(key), layer: 'data' }), keep);
           if (!count) return false;
           later(stage, () => {
