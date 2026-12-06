@@ -93,12 +93,6 @@ export function drawnStories(drawn) {
 
 const signalFor = (days) => (days === 1 ? 'over 1 day' : `over ${days} days`);
 
-// A GraphQL answer Facebook fetched, line by line, goes through JSON.parse too, as {data,
-// extensions} itself. Only the page's inline blobs (a require list holding such an answer) were
-// drawn on the server. Edges in a fetched answer are React's own to draw, so they can go even
-// when the answer's name isn't one HOME_FEED knows (a Feeds filter's, should it have its own).
-const isAnswer = (doc) => isObject(doc) && 'data' in doc && 'extensions' in doc;
-
 // The network rule. cutoff() is the oldest time that stays. onDrop(count) hears how many edges
 // went from one answer, onDrawn(stories) gets the drawn ones (drawnStories) for the page to hide.
 // A drawn edge always keeps its node, with or without a page to hide it on, since taking it out
@@ -112,7 +106,9 @@ export function oldPostsRule({ enabled, cutoff, days = () => DEFAULT_AGE, route,
     transform(doc, ctx, stage) {
       // transformDocumentLine doesn't ask enabled(), so the rule asks itself.
       if (!enabled() || !inScope({ scope: HOME_FEED }, ctx, route)) return false;
-      const drawn = ctx.transport === 'json-parse' && !isAnswer(doc) ? drawnEdges(doc) : null;
+      // A fetched answer read through JSON.parse has no drawn edges (drawnEdges), so its edges can
+      // go even when the answer's name isn't one HOME_FEED knows (a Feeds filter's).
+      const drawn = ctx.transport === 'json-parse' ? drawnEdges(doc) : null;
       const stories = drawn?.size && onDrawn ? drawnStories(drawn) : [];
       const keep = drawn?.size ? (edge) => drawn.has(edge) && (onDrawn ? hideOnPage(edge) : true) : undefined;
       const decisions = [];

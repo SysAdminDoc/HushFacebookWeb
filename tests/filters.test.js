@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
 import { fixtureLines, parseLine } from './helpers/fixtures.js';
+import { inlineBlob } from './helpers/inline.js';
 import { createActions } from '../src/core/actions.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
 import { createHider, MARK, NOTE } from '../src/core/dom/hide.js';
@@ -420,7 +421,7 @@ test('a story the server drew stays in the data, and its post goes on the page b
   const unit = { __typename: 'GroupsYouShouldJoinFeedUnit', id: 'u3' };
   const inline = { data: { viewer: { news_feed: { edges: [{ node: story(), cursor: 'c1' }, { node: { ...story(), id: 's2', comet_sections: {} }, cursor: 'c2' }, { node: unit, cursor: 'c3' }] } } }, extensions: { is_final: false } };
   const INLINE = { transport: 'json-parse', method: '', url: '', host: '', path: '', friendlyName: '' };
-  const line = JSON.stringify(inline);
+  const line = JSON.stringify(inlineBlob(inline));
   assert.equal(transformDocumentLine(line, [rule], INLINE), line, 'the drawn stories keep their data');
   assert.deepEqual(notes(), [HIDDEN, null, HIDDEN]);
   assert.equal(diagnostics.rows().find((row) => row.label === 'Posts hidden by your filters').value, 'bread 2');
@@ -438,7 +439,7 @@ test('a story the server drew stays in the data, and its post goes on the page b
   assert.equal(both.next.data.node, undefined);
   assert.deepEqual(both.first, inline);
   assert.equal(diagnostics.decisions().filter((decision) => decision.layer === 'data').length, 1);
-  const fetched = JSON.parse(transformDocumentLine(line, [rule], { transport: 'xhr', path: '/api/graphql/', friendlyName: 'CometNewsFeedPaginationQuery' }));
+  const fetched = JSON.parse(transformDocumentLine(JSON.stringify(inline), [rule], { transport: 'xhr', path: '/api/graphql/', friendlyName: 'CometNewsFeedPaginationQuery' }));
   assert.equal(fetched.data.viewer.news_feed.edges[0].node, undefined);
 
   // Another feed numbers its posts from 1 too, and the drawn data isn't about them.
@@ -450,7 +451,7 @@ test('a story the server drew stays in the data, and its post goes on the page b
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 const INLINE_CTX = { transport: 'json-parse', method: '', url: '', host: '', path: '', friendlyName: '' };
-const inlineFeed = (...nodes) => JSON.stringify({ data: { viewer: { news_feed: { edges: nodes.map((node, i) => ({ node, cursor: `c${i + 1}` })) } } }, extensions: { is_final: false } });
+const inlineFeed = (...nodes) => JSON.stringify(inlineBlob({ data: { viewer: { news_feed: { edges: nodes.map((node, i) => ({ node, cursor: `c${i + 1}` })) } } }, extensions: { is_final: false } }));
 const memberPost = (n, member, text) => `
   <div><div aria-posinset="${n}">
     <h4><a href="/groups/garden/">Garden Swap Group</a></h4><a href="/groups/garden/user/${n}/">${member}</a>

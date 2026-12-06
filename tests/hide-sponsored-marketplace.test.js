@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
 import { fixtureLines, parseLine } from './helpers/fixtures.js';
+import { inlineBlob } from './helpers/inline.js';
 import feature from '../src/features/marketplace/hide-sponsored-marketplace.js';
 import filterMarketplace from '../src/features/marketplace/filter-marketplace.js';
 import { AD_CSS, AD_MARK, LISTING_MARK } from '../src/features/marketplace/listing-cards.js';
@@ -68,7 +69,7 @@ test('ads Facebook drew on the server stay in the data and their cells are hidde
   assert.deepEqual(marked(), [], 'nothing goes before an answer brings drawn ads');
 
   const data = parseLine(line);
-  assert.equal(rule.transform(data, INLINE), false, 'nothing leaves the data');
+  assert.equal(rule.transform(inlineBlob(data), INLINE), false, 'nothing leaves the data');
   assert.deepEqual(data, parseLine(line));
   await tick();
   assert.deepEqual(marked(), ['ad1', 'ad2'], 'each ad cell, the whole cell, and nothing else');
@@ -115,7 +116,7 @@ test("a listing's own page loses the ad box under its details and keeps the deta
       <div><a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fshop.example%2F"><img alt=""><video></video></a></div></span>
     </div></div>
     <div class="grid">${listingCell('2')}${listingCell('3')}</div></div>`;
-  item.rule.transform(parseLine(item.line), { transport: 'json-parse', path: '/marketplace/item/1/' });
+  item.rule.transform(inlineBlob(parseLine(item.line)), { transport: 'json-parse', path: '/marketplace/item/1/' });
   await tick();
   assert.deepEqual(item.marked(), ['ad'], 'the ad box and nothing else');
   assert.equal(item.doc.querySelector('h1').closest(`[${AD_MARK}]`), null, "the listing's details stay");
@@ -132,7 +133,7 @@ test("a listing's own page loses the ad box under its details and keeps the deta
 test('an ad with no listing and no title around it is left alone', async () => {
   const lone = await resultsPage();
   lone.doc.querySelector('[role="main"]').innerHTML = adCell(1);
-  lone.rule.transform(parseLine(lone.line), INLINE);
+  lone.rule.transform(inlineBlob(parseLine(lone.line)), INLINE);
   await tick();
   assert.deepEqual(lone.marked(), [], 'nothing tells the ad from the page around it, so it stays');
 });
@@ -144,8 +145,8 @@ test('Filter Marketplace listings on the same page keeps its own cards and leave
     doc: page.doc, router: page.router, net: { transformResponses: (rule) => rules.push(rule) }, settings: { get: () => undefined, subscribe() {} },
     diagnostics: createDiagnostics(), enabled: () => true, option: (key) => key === 'shipped',
   });
-  page.rule.transform(parseLine(page.line), INLINE);
-  rules[0].transform(parseLine(page.line), INLINE);
+  page.rule.transform(inlineBlob(parseLine(page.line)), INLINE);
+  rules[0].transform(inlineBlob(parseLine(page.line)), INLINE);
   await tick();
   assert.deepEqual(page.marked(), ['ad1', 'ad2']);
   const shipped = [...page.doc.querySelectorAll(`[${LISTING_MARK}]`)];
@@ -155,7 +156,7 @@ test('Filter Marketplace listings on the same page keeps its own cards and leave
 
 test('moving from a listing page back to the results hides the ads Facebook draws again there', async () => {
   const page = await resultsPage();
-  page.rule.transform(parseLine(page.line), INLINE);
+  page.rule.transform(inlineBlob(parseLine(page.line)), INLINE);
   await tick();
   assert.deepEqual(page.marked(), ['ad1', 'ad2']);
   // Back on the results, Facebook draws the cells again from its store, with no new answer.

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
 import { fixtureLines, parseLine } from './helpers/fixtures.js';
+import { inlineBlob } from './helpers/inline.js';
 import feature, { compilePlaces, edgeListing, EMPTY_PAGES, MAX_OPENED, OPENED_KEY, priceLimit, reasonFor } from '../src/features/marketplace/filter-marketplace.js';
 import { LISTING_CSS, LISTING_MARK, listingPage, watchListingCards } from '../src/features/marketplace/listing-cards.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
@@ -297,7 +298,7 @@ test('server-drawn search listings stay in the data and their cards are hidden o
   const router = { current: () => parseRoute(win.location.href), subscribe: (fn) => listeners.push(fn) };
   const { rule, store, diagnostics, filtered } = setup({ 'filterMarketplace.shipped': true }, { doc, router, subscribe: (fn) => listeners.push(fn) });
   const data = parseLine(line);
-  assert.equal(rule.transform(data, { transport: 'json-parse', path: '/marketplace/search/' }), false, 'nothing leaves the data');
+  assert.equal(rule.transform(inlineBlob(data), { transport: 'json-parse', path: '/marketplace/search/' }), false, 'nothing leaves the data');
   assert.deepEqual(data, parseLine(line));
   await tick();
   const marked = () => [...doc.querySelectorAll(`[${LISTING_MARK}]`)].map((el) => el.dataset.id);
@@ -353,7 +354,7 @@ test("a listing's own page keeps the seller's other listings, whatever they are"
   const listings = searchEdges(parseLine(line)).map(listingOf).filter(Boolean);
   const { doc, router, marked } = marketplacePage(itemPage(listings[0].id), listings);
   const { rule } = setup({ 'filterMarketplace.shipped': true }, { doc, router });
-  assert.equal(rule.transform(parseLine(line), { transport: 'json-parse', path: `/marketplace/item/${listings[0].id}/` }), false);
+  assert.equal(rule.transform(inlineBlob(parseLine(line)), { transport: 'json-parse', path: `/marketplace/item/${listings[0].id}/` }), false);
   await tick();
   assert.deepEqual(marked(), []);
 });
@@ -365,7 +366,7 @@ test('a hidden card reused for another listing hidden for the same reason counts
   const last = shipped.at(-1);
   const { doc, router } = marketplacePage(SEARCH_PAGE, listings.filter((listing) => listing.id !== last));
   const { rule, filtered, diagnostics } = setup({ 'filterMarketplace.shipped': true }, { doc, router });
-  rule.transform(parseLine(line), { transport: 'json-parse', path: '/marketplace/search/' });
+  rule.transform(inlineBlob(parseLine(line)), { transport: 'json-parse', path: '/marketplace/search/' });
   await tick();
   assert.equal(filtered(), '2 ships to you', 'the third has no card yet');
   doc.querySelector(`[${LISTING_MARK}] a`).setAttribute('href', `/marketplace/item/${last}/?ref=search`);
@@ -440,7 +441,7 @@ test("a listing you opened goes the next time the results load, and the one you 
 
   const page = marketplacePage(SEARCH_PAGE, listings);
   const { rule, filtered } = setup(values, { doc: page.doc, router: page.router, storage });
-  assert.equal(rule.transform(parseLine(line), inline), false, 'drawn on the server, so it stays in the data');
+  assert.equal(rule.transform(inlineBlob(parseLine(line)), inline), false, 'drawn on the server, so it stays in the data');
   await tick();
   assert.deepEqual(page.marked(), [earlier.id]);
   assert.equal(filtered(), '1 opened before');
@@ -455,7 +456,7 @@ test("a listing you opened goes the next time the results load, and the one you 
 
   const next = marketplacePage(SEARCH_PAGE, listings);
   const reloaded = setup(values, { doc: next.doc, router: next.router, storage });
-  reloaded.rule.transform(parseLine(line), inline);
+  reloaded.rule.transform(inlineBlob(parseLine(line)), inline);
   await tick();
   assert.deepEqual(next.marked().sort(), [earlier.id, now.id].sort(), 'on the next load both go');
 
@@ -475,7 +476,7 @@ test("nothing is kept before the extension's saved list loads, and cards drawn b
   const storage = { ...memory, whenReady: (run) => waiting.push(run) };
   const page = marketplacePage(SEARCH_PAGE, listings);
   const { rule } = setup({ 'filterMarketplace.shipped': false, 'filterMarketplace.opened': true }, { doc: page.doc, router: page.router, storage });
-  rule.transform(parseLine(line), { transport: 'json-parse', path: '/marketplace/search/' });
+  rule.transform(inlineBlob(parseLine(line)), { transport: 'json-parse', path: '/marketplace/search/' });
   await tick();
   assert.deepEqual(page.marked(), []);
   page.go(itemPage(now.id));

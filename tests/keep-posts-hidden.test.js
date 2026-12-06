@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
+import { inlineBlob } from './helpers/inline.js';
 import { createActions } from '../src/core/actions.js';
 import { activityKeyFor, createActivityStorage } from '../src/core/activity.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
@@ -565,7 +566,7 @@ test('in page mode the data rule drops hidden stories from Home, keeps the ones 
   assert.equal(transformDocumentLine(line, [rule], { ...feed, friendlyName: 'SearchCometResultsPaginatedResultsQuery' }), line);
   // The page's own first answer keeps the story, and the page check hides its post.
   const inline = { transport: 'json-parse', method: '', url: '', host: '', path: '', friendlyName: '' };
-  const drawn = JSON.stringify({ data: { viewer: { news_feed: { edges: [{ node: story('s1', '99887766'), cursor: 'c1' }] } } }, extensions: { is_final: false } });
+  const drawn = JSON.stringify(inlineBlob({ data: { viewer: { news_feed: { edges: [{ node: story('s1', '99887766'), cursor: 'c1' }] } } }, extensions: { is_final: false } }));
   assert.equal(transformDocumentLine(drawn, [rule], inline), drawn);
   assert.equal(note(doc, 1), 'Hidden: Same photo or video as a post you hid. Show');
   assert.equal(rows()['Hidden posts kept away'], '1 taken out of the data, 1 hidden on the page');

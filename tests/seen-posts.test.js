@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
+import { answerIn, inlineBlob } from './helpers/inline.js';
 import { createActions } from '../src/core/actions.js';
 import { activityKeyFor, createActivityStorage } from '../src/core/activity.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
@@ -680,7 +681,8 @@ test('a seen story the server drew stays in the data, and the page hides its pos
   const { doc, posts, rows } = setupFeature(win, { storage, net: { transformResponses: (rule) => rules.push(rule) } });
   const photoStory = (id, media) => ({ __typename: 'Story', __isFeedUnit: 'Story', id, attachments: [{ media: { __typename: 'Photo', id: media } }] });
   const INLINE = { transport: 'json-parse', method: '', url: '', host: '', path: '', friendlyName: '' };
-  const line = JSON.stringify({ data: { viewer: { news_feed: { edges: [{ node: photoStory('s1', '99887766'), cursor: 'c1' }] } } }, extensions: { is_final: false } });
+  const answer = { data: { viewer: { news_feed: { edges: [{ node: photoStory('s1', '99887766'), cursor: 'c1' }] } } }, extensions: { is_final: false } };
+  const line = JSON.stringify(inlineBlob(answer));
   assert.equal(transformDocumentLine(line, rules, INLINE), line, 'the drawn story keeps its data');
   assert.equal(note(doc, 1), 'Hidden: Seen. Show');
   assert.equal(note(doc, 2), null);
@@ -692,10 +694,10 @@ test('a seen story the server drew stays in the data, and the page hides its pos
   assert.equal(rows()['Seen posts hidden'], '1 taken out of the data, 1 hidden on the page');
   // One blob can carry both, and only the streamed one goes.
   const both = JSON.parse(transformDocumentLine(`{"first":${line},"next":${streamed}}`, rules, INLINE));
-  assert.ok(both.first.data.viewer.news_feed.edges[0].node);
+  assert.ok(answerIn(both.first).data.viewer.news_feed.edges[0].node);
   assert.equal(both.next.data.node, undefined);
-  // A fetched page of the feed comes as the same shape and isn't drawn either.
-  const fetched = JSON.parse(transformDocumentLine(line, rules, { transport: 'xhr', path: '/api/graphql/', friendlyName: 'CometNewsFeedPaginationQuery' }));
+  // A fetched page of the feed comes as the bare answer and isn't drawn either.
+  const fetched = JSON.parse(transformDocumentLine(JSON.stringify(answer), rules, { transport: 'xhr', path: '/api/graphql/', friendlyName: 'CometNewsFeedPaginationQuery' }));
   assert.equal(fetched.data.viewer.news_feed.edges[0].node, undefined);
   posts.stop();
 });

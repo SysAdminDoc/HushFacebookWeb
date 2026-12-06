@@ -515,8 +515,11 @@ export const matchId = (value) => value.node?.post_id ?? value.node?.id ?? value
 // Search results aren't drawn on the server even inline (live 2026-11-03, /search/posts/: a story
 // taken out of the inline answer threw nothing), and the page numbers only the results still
 // there, so after a pruned ad a place would name the next post. They're dropped like the rest.
+// A GraphQL answer Facebook fetched can go through JSON.parse too, as {data, extensions} itself (a
+// line too long for the network hook, or one it already let go). React draws those, so none count.
 export function drawnEdges(doc) {
   const places = new Map();
+  if (isObject(doc) && 'data' in doc && 'extensions' in doc) return places;
   walk(doc, (value) => {
     if (!isObject(value) || !isObject(value.data) || !('extensions' in value) || 'path' in value) return undefined;
     walk(value.data, (inner) => {

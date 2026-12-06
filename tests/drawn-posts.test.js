@@ -59,6 +59,17 @@ test('a suggestion the server drew keeps its node and goes to onDrawn, and one s
   assert.equal(drawn.length, 1);
 });
 
+// A line too long for the network hook, or one it already let go, reaches JSON.parse as the
+// answer itself. React draws it, so nothing in it waits for the page.
+test("a fetched answer read through JSON.parse isn't drawn, so its suggestion is dropped", () => {
+  const answer = { data: { viewer: { groups_tab: { cross_group_feed: { edges: [suggested('s4')] } } } }, extensions: {} };
+  assert.equal(drawnEdges(answer).size, 0);
+  const drawn = [];
+  const rule = adRule('hideSuggestedPosts', () => true, undefined, { route: () => GROUPS, onDrawn: (kept) => drawn.push(...kept) });
+  assert.equal(run(answer, rule).data.viewer.groups_tab.cross_group_feed.edges[0].node, undefined);
+  assert.deepEqual(drawn, []);
+});
+
 // Live 2026-11-03 on /search/posts/: a story taken out of the inline answer threw no #418, and the
 // page numbered the results left 1, 2, 3..., so after the pruned ad an edge's place would name the
 // next post.
@@ -67,13 +78,13 @@ test("search results in the page's own answer aren't drawn ones, so an AI-labele
   const result = (id, story) => ({ node: { __typename: 'SearchRenderable', role: 'PUBLIC_POSTS' }, rendering_strategy: { view_model: { click_model: { story: { __typename: 'Story', id, ...story } } } }, cursor: `c-${id}` });
   const ad = { node: { __typename: 'SearchRenderable', role: 'SEARCH_ADS' }, rendering_strategy: { view_model: {} }, cursor: 'c-ad' };
   const labeled = result('ai', { comet_sections: { context_layout: { story: { comet_sections: { metadata: [aiLabel] } } } } });
-  const inline = { data: { serpResponse: { results: { edges: [result('a'), ad, labeled] } } }, extensions: { is_final: false } };
+  const inline = handle({ data: { serpResponse: { results: { edges: [result('a'), ad, labeled] } } }, extensions: { is_final: false } }, 0);
   assert.equal(drawnEdges(inline).size, 0);
 
   const drawn = [];
   const pruned = [];
   const rule = adRule('hideAiPosts', () => true, (ids) => pruned.push(...ids), { route: () => ({ type: 'search', path: '/search/posts/', href: 'https://www.facebook.com/search/posts/?q=bread' }), onDrawn: (kept) => drawn.push(...kept) });
-  const edges = run(inline, rule).data.serpResponse.results.edges;
+  const edges = feedOf(run(inline, rule)).serpResponse.results.edges;
   assert.deepEqual(edges.map((edge) => edge.rendering_strategy?.view_model?.click_model?.story?.id ?? null), ['a', null, null]);
   assert.equal(edges[2].cursor, 'c-ai');
   assert.deepEqual(pruned, ['genai_label']);
