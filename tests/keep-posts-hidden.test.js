@@ -304,6 +304,48 @@ test('a post hidden for matching one you hid says what matched, the one you pres
   posts.stop();
 });
 
+// Facebook hasn't been seen drawing another story into a post's element, but if it does, the kept
+// post it draws there counts as one more, while a post that fills in another key stays one.
+test('a kept post that fills in counts once, and another kept post drawn into the same element counts as its own', () => {
+  const storage = sharedStorage({ [HIDDEN_KEY]: Object.fromEntries([...keysOf(1), ...keysOf(2)].map((kept) => [kept, 10])) });
+  const { win } = page(post(1, { photo: false }));
+  const { doc, posts, rows, flip } = setup(win, { storage });
+  assert.equal(note(doc, 1), 'Hidden: Starts the same as a post you hid. Show');
+  assert.equal(rows()['Hidden posts kept away'], '1 hidden on the page');
+
+  postOf(doc, 1).insertAdjacentHTML('beforeend', '<a href="/photo/?fbid=55555551&set=a.1"><img alt="May be an image" src="x.jpg"></a>');
+  flip(false);
+  flip(true);
+  assert.equal(rows()['Hidden posts kept away'], '1 hidden on the page', 'its photo filled in, still the same post');
+
+  const other = doc.createElement('div');
+  other.innerHTML = post(2);
+  postOf(doc, 1).innerHTML = other.querySelector('[aria-posinset]').innerHTML;
+  flip(false);
+  flip(true);
+  assert.notEqual(note(doc, 1), null, 'still hidden');
+  assert.equal(rows()['Hidden posts kept away'], '2 hidden on the page', 'another kept post in the same element');
+
+  const first = doc.createElement('div');
+  first.innerHTML = post(1);
+  postOf(doc, 1).innerHTML = first.querySelector('[aria-posinset]').innerHTML;
+  flip(false);
+  flip(true);
+  assert.equal(rows()['Hidden posts kept away'], '2 hidden on the page', 'the first post back in its element');
+  posts.stop();
+});
+
+test("a kept post another tab's change matches by another key still counts once", () => {
+  const [photo, text] = keysOf(1);
+  const storage = sharedStorage({ [HIDDEN_KEY]: { [photo]: 10 } });
+  const { win } = page(post(1));
+  const { posts, rows } = setup(win, { storage });
+  assert.equal(rows()['Hidden posts kept away'], '1 hidden on the page');
+  storage.remote(HIDDEN_KEY, { [text]: 20 });
+  assert.equal(rows()['Hidden posts kept away'], '1 hidden on the page');
+  posts.stop();
+});
+
 test("a post shown again from its note leaves its X to Facebook, and one shown by Forget or another tab hides again", () => {
   const storage = sharedStorage();
   const { win, heard } = page(post(1) + post(2));

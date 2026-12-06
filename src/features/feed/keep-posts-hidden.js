@@ -136,9 +136,12 @@ export default {
     let hidden = 0;
     // Posts hidden with their X during this visit, so a held key or a second press does nothing.
     const dismissed = new WeakSet();
-    // Posts counted as kept away, so the switch coming back on or another tab's change doesn't
-    // count them again.
-    const counted = new WeakSet();
+    // Every post counted in an element, each by all its keys, so the switch coming back on, another
+    // tab's change to the list, the post filling in more or coming back into the element doesn't
+    // count it again, while another kept post Facebook draws there counts as its own. A post that
+    // shares a key with a counted one (the same photo, the same first words) is that post here, as
+    // it is for hiding.
+    const counted = new WeakMap();
     // Kept hidden while they're on the page: the ones with nothing to remember them by, and the
     // ones whose X went on to Facebook, which draws its own card in them.
     const held = new Set();
@@ -182,11 +185,15 @@ export default {
           return true;
         }
         // Not one you hid, or not filled in yet: look again on the next retry.
-        const key = keysOf(element).find(isKept);
+        const keys = keysOf(element);
+        const [key] = keys.filter(isKept);
         if (key === undefined) return false;
         const pressed = dismissed.has(element);
-        if (hider.hide(element, REASON, undefined, matchedBy(key), pressed ? REASON : () => t(LIKE[key[0]])) && !pressed && !counted.has(element)) {
-          counted.add(element);
+        const posts = counted.get(element) ?? [];
+        const earlier = posts.find((post) => keys.some((own) => post.has(own)));
+        if (earlier) for (const own of keys) earlier.add(own);
+        if (hider.hide(element, REASON, undefined, matchedBy(key), pressed ? REASON : () => t(LIKE[key[0]])) && !pressed && !earlier) {
+          counted.set(element, [...posts, new Set(keys)]);
           hidden++;
           changed();
         }
