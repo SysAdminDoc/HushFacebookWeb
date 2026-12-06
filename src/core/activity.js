@@ -217,16 +217,20 @@ export function createActivityStorage({ storage, account = null, currentAccount 
     // The extension's copy fills in a moment after the page starts, and until then the
     // account's own speed and volume would read as missing.
     if (storage.status && storage.status().state !== 'ready') throw new Error("Saved activity hasn't loaded yet. Try again in a moment");
+    // Each value is worked out right before its own write, so a spot or a speed another tab
+    // saves while an earlier write is on its way isn't written over.
     const next = new Map();
     if (count(shared(SEEN_KEY))) {
-      next.set(SEEN_KEY, mergeSeen({ mine: own(SEEN_KEY), mineCleared: own(CLEARED_KEY), theirs: shared(SEEN_KEY), theirsCleared: shared(CLEARED_KEY), now: now() }));
+      next.set(SEEN_KEY, () => mergeSeen({ mine: own(SEEN_KEY), mineCleared: own(CLEARED_KEY), theirs: shared(SEEN_KEY), theirsCleared: shared(CLEARED_KEY), now: now() }));
     }
-    if (count(shared(POSITIONS_KEY))) next.set(POSITIONS_KEY, mergePositions(own(POSITIONS_KEY), shared(POSITIONS_KEY)));
+    if (count(shared(POSITIONS_KEY))) next.set(POSITIONS_KEY, () => mergePositions(own(POSITIONS_KEY), shared(POSITIONS_KEY)));
     for (const key of [SPEED_KEY, VOLUME_KEY]) {
-      if (shared(key) !== undefined && own(key) === undefined) next.set(key, shared(key));
+      if (shared(key) !== undefined && own(key) === undefined) next.set(key, () => (own(key) === undefined ? shared(key) : undefined));
     }
-    const writes = inOrder(next, ([key, value]) => {
+    const writes = inOrder(next, ([key, valueNow]) => {
       if (!check()) throw new Error(ACCOUNT_CHANGED);
+      const value = valueNow();
+      if (value === undefined) return undefined;
       const saved = key === SEEN_KEY && storage.seenSupported
         ? storage.mutate(keyOf(key), { seen: { add: value, at: now() } }, { allowed: check })
         : (storage.setConfirmed ?? storage.set)(keyOf(key), value, { allowed: check });

@@ -422,6 +422,26 @@ test('the shared lists from before stay where they are until you add them to an 
   assert.deepEqual(loading.dump(), untouched);
 });
 
+test("adding the shared lists keeps a spot another tab saves while an earlier write is on its way", async () => {
+  const now = 100 * DAY;
+  const backing = createMemoryStorage({
+    [SEEN_KEY]: { 't:old': now - DAY },
+    [POSITIONS_KEY]: { 1111111111: { t: 50, d: 900, at: now - 10 } },
+  });
+  let finish;
+  const acknowledged = new Promise((yes) => { finish = yes; });
+  const storage = { ...backing, setConfirmed: (key, value) => acknowledged.then(() => backing.set(key, value)) };
+  const activity = createActivityStorage({ storage, account: A, now: () => now });
+  const adding = activity.addLegacy();
+  // Another tab saves a spot for this account while the seen posts are still being written.
+  backing.set(activityKeyFor(POSITIONS_KEY, A), { 4444444444: { t: 30, d: 600, at: now - 2 } });
+  finish();
+  assert.equal(await adding, 2);
+  assert.deepEqual(backing.get(activityKeyFor(POSITIONS_KEY, A)), {
+    4444444444: { t: 30, d: 600, at: now - 2 }, 1111111111: { t: 50, d: 900, at: now - 10 },
+  });
+});
+
 test('legacy activity import, deletion and Undo wait for acknowledged writes', async () => {
   const backing = createMemoryStorage({ [SPEED_KEY]: 1.5 });
   let finish;
