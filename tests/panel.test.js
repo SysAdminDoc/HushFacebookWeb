@@ -1750,6 +1750,17 @@ test('a failed feature action gets its own error notice after another error', as
   assert.match(shadow.querySelector('.toast.error')?.textContent ?? '', /Run check failed/);
 });
 
+test("a failed button beside a card's link gets an error notice that names it, and the log keeps the English", async () => {
+  const actions = createActions();
+  actions.for('demo').links(() => [{ label: 'A hidden part', action: { label: 'Show again', run: async () => { throw new Error('Gone'); } } }], 'Nothing hidden');
+  const { shadow, panel, log } = setup({ actions, features: [{ id: 'demo', section: 'feed', title: 'Demo', default: true }] });
+  panel.open('feed');
+  shadow.querySelector('[data-key="link:demo:0"]').click();
+  await tick();
+  assert.equal(shadow.querySelector('.toast.error span')?.textContent, 'Show again failed. Try again. Details are in Diagnostics.');
+  assert.equal(log.entries().filter((entry) => entry.level === 'error').at(-1)?.message, 'A settings action failed. Try again');
+});
+
 test('an error notice ends each sentence with one period', () => {
   for (const [message, shown] of [['An earlier error', 'An earlier error. Details are in Diagnostics.'], ['Your settings may not be saving.', 'Your settings may not be saving. Details are in Diagnostics.']]) {
     const { shadow, log } = setup();

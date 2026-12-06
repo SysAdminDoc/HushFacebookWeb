@@ -83,7 +83,7 @@ export function createPages(panel, panelActions) {
   } = panel;
   const {
     fileInput, apply, runLinkAction, applySetup, exportSettings, resetSettings, undoReset, dismissUndo,
-    currentUndo, copyReport, actionError, deleteLegacyActivity,
+    currentUndo, copyReport, actionFailed, deleteLegacyActivity,
   } = panelActions;
 
   // A locked switch can't be turned on, but one that's on still turns off, so a feature that
@@ -195,7 +195,7 @@ export function createPages(panel, panelActions) {
           if (dialog.open) render();
         };
         const succeeded = () => { actionNotices.get(key)?.dismiss(); actionNotices.delete(key); };
-        const failed = (error) => actionNotices.set(key, actionError('{action} failed. Try again', error, { action: t(label) }));
+        const failed = (error) => actionNotices.set(key, actionFailed(label, error));
         try {
           const result = run();
           if (result && typeof result.then === 'function') Promise.resolve(result).then(succeeded, failed).finally(finish);

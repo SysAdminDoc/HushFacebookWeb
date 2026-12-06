@@ -4,9 +4,9 @@
 //
 // actionError's message reaches the translation template only from calls in this file, since the
 // phrase collector (scripts/lib/phrases.mjs) follows a parameter through the calls in its own
-// file. So every action that reports a failure in its own words lives here, runLinkAction (whose
-// words actionButton in pages.js shares) and Delete on the card for activity from before accounts
-// were kept apart among them.
+// file. So every action that reports a failure in its own words lives here, Delete on the card for
+// activity from before accounts were kept apart among them, and a button in pages.js reports its
+// failure through actionFailed.
 
 import { saveThroughLink } from '../core/download.js';
 import { plural, t } from '../core/i18n.js';
@@ -73,7 +73,7 @@ export function createPanelActions(panel) {
   }
 
   function runLinkAction(action) {
-    const failed = (error) => actionError('{action} failed. Try again', error, { action: t(action.label) });
+    const failed = (error) => actionFailed(action.label, error);
     try {
       const result = action.run();
       if (result && typeof result.then === 'function') Promise.resolve(result).catch(failed);
@@ -293,6 +293,12 @@ export function createPanelActions(panel) {
     return panel.lastErrorNotice;
   }
 
+  // A button's own action failed, named by its English label. The one place these words are
+  // written, for runLinkAction and for actionButton in pages.js.
+  function actionFailed(label, error) {
+    return actionError('{action} failed. Try again', error, { action: t(label) });
+  }
+
   // Delete them on the card for activity from before accounts were kept apart (legacyActivityCard
   // in pages.js), with Undo on its notice.
   async function deleteLegacyActivity(activity) {
@@ -312,7 +318,7 @@ export function createPanelActions(panel) {
 
   return {
     fileInput, apply, runLinkAction, applySetup, exportSettings, resetSettings, undoReset, dismissUndo, currentUndo,
-    supersedeUndo, copyReport, actionError, deleteLegacyActivity,
+    supersedeUndo, copyReport, actionFailed, deleteLegacyActivity,
     // General's Undo row and card (pages.js) read what it undoes once currentUndo() has said there is one.
     get resetUndo() { return resetUndo; },
   };
