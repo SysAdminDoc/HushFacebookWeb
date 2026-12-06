@@ -14,7 +14,7 @@ import { createMediaIndex, MEDIA_MARKERS, photoFile, videoFiles } from '../src/c
 import { cornerControls, createDownloadButton, mediaAt } from '../src/features/downloads/button.js';
 import { authorOf, findMedia, linkTarget, nearestVideoLink, pageTarget, planSave } from '../src/features/downloads/find.js';
 import { downloads } from '../src/features/downloads/shared.js';
-import { t } from '../src/core/i18n.js';
+import { setLanguage, t } from '../src/core/i18n.js';
 import downloadPhotos from '../src/features/downloads/download-photos.js';
 import downloadReels from '../src/features/downloads/download-reels.js';
 import downloadStories from '../src/features/downloads/download-stories.js';
@@ -1856,6 +1856,20 @@ test('a save the extension reload stopped goes to the reload notice, and a reaso
   await save();
   assert.deepEqual(toasts, [["Couldn't save it: the browser refused it.", 'error']]);
   assert.deepEqual(logged, [['warn', "Couldn't save a photo or video", undefined]]);
+
+  // In Russian the file fetch's status reads around its number, and the manager's own fallback is
+  // translated, and so is the extension's own reason, which its bridge hands over the same way.
+  setLanguage('ru');
+  try {
+    for (const [error, reason] of [['the server answered 403', 'сервер ответил 403'], [undefined, 'менеджер скриптов не смог его сохранить'], ['that file name is not safe', 'это имя файла небезопасно']]) {
+      toasts.length = 0;
+      managerError = { error, final: true };
+      await save();
+      assert.deepEqual(toasts, [[`Не удалось сохранить: ${reason}.`, 'error']], String(error));
+    }
+  } finally {
+    setLanguage('en');
+  }
 
   // Something thrown that isn't an error could hold an address, so the toast doesn't show it.
   toasts.length = 0;

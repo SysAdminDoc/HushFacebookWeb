@@ -35,7 +35,13 @@ test('the template holds what each kind of call shows, and no names that stay as
     'A post/remove listener failed', // one picked by the event
     'A seen-post drop listener failed',
     'shared posts', // a kind of post a filter note names
+    'looks ahead', // a filter line's reason, returned by the function that builds the error
+    'the manager could not save it', // an error's own fallback after the manager's words
+    'the server answered {status}', // a fetch's status, translated around the number
+    'that file name is not safe', // the extension's own error, which a download's notice shows
+    'too many extension requests were sent', // the extension's answer to a request it refuses
   ]) assert.equal(template[phrase], phrase, phrase);
+  assert.ok(!('invalid storage mutation' in template), "the extension's TypeErrors are malformed requests, never shown");
   assert.deepEqual(template['{count} settings changed'], { one: '{count} setting changed', other: '{count} settings changed' });
   assert.ok(!('{count} setting changed' in template), 'a plural phrase is keyed by its plural form only');
   for (const name of ['English', 'WhatsApp', 'Ad']) assert.ok(!(name in template), name);

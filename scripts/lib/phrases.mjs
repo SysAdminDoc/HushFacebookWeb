@@ -9,7 +9,8 @@
 // function's callers in the same file), or a property (the strings that property gets in the
 // same file, or the files it imports when it has none, or in any file for an action's label and
 // a busyLabel, which toasts and buttons pass along, and a floating button's text and busyText),
-// or a call to a function it can follow (what that function returns). Whatever it can't follow
+// or a call to a function it can follow (what that function returns). Every new Error(...)'s
+// message is followed the same way, since t(error.message) shows it. Whatever it can't follow
 // comes back in unresolved, by file and call, unless PASS_THROUGH says where its words come from.
 
 import { readdir, readFile } from 'node:fs/promises';
@@ -19,13 +20,16 @@ import { parse } from 'acorn';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SRC = join(ROOT, 'src');
+const EXTENSION = join(ROOT, 'extension');
 // Properties whose strings travel between files before t() shows them, and the pool each one
 // draws from: a label only from an action { label, run }, so a share target's or a language's
 // own name doesn't count, and a text or busyText only from a floating button's { text, find }
 // (src/features/downloads/button.js). Fixed Error messages use the shared pool because feedback
 // helpers forward errors from several modules.
+// The calls that show words, each one read where it's made.
+const SHOWN_BY = ['t', 'english', 'plural'];
 const SHARED_PROPERTIES = new Map([['label', 'label:run'], ['busyLabel', 'busyLabel'], ['text', 'text:find'], ['busyText', 'busyText:find'], ['message', 'message']]);
-// Calls that only hand on words found elsewhere, by file and call as written.
+// Calls and errors whose words come from elsewhere, by file and code as written.
 export const PASS_THROUGH = new Map([
   ['src/core/i18n.js t(count === 1 ? one : other, all)', 'plural() itself'],
   ['src/ui/search.js english(text, vars)', 'search reads the feature list and panel words'],
@@ -34,6 +38,24 @@ export const PASS_THROUGH = new Map([
   ["src/ui/panel.js t(diagnostics.statusOf(node.getAttribute('data-status-for')) ?? '')", "a feature's status line (diagnostics.status), none so far"],
   ['src/ui/panel.js t(found.empty)', 'an empty link list, from the actions.links calls'],
   ['src/core/tasks.js t(result.phrase, { ...result.vars, keeper: t(KEEPER) })', "the storage check's phrases, read from english(phrase) in failure()"],
+  // Errors whose text comes from outside the script, with the script's own fallback collected.
+  ["src/core/bridge.js new Error(String(meta.error) || 'the browser could not verify a storage change')", "the browser's own words for a failed storage change"],
+  ["src/core/download.js new Error(describe(error?.error) || describe(error?.details) || 'the manager could not save it')", "the userscript manager's or the browser's own words for a failed save, or in the extension its own, collected from extension/"],
+  ["src/core/bridge.js new Error(message.error || 'the extension could not do it')", "the extension's own words, collected from extension/, or the browser's"],
+  ['src/core/net/hooks.js new Error(message)', "the browser's InvalidStateError text, which only Facebook's code sees"],
+  // Errors that name a number or a key. The status is shown as t('the server answered {status}')
+  // by reasonOf in src/features/downloads/shared.js.
+  ['src/core/media-fetch.js new Error(`the server answered ${response.status}`)', 'the status of a file fetch, translated around the number where downloads show it'],
+  ['src/core/settings.js new TypeError(`Invalid value for ${key}`)', "names the setting for the log; the panel's fields refuse such a value first with their own line"],
+  ['src/core/settings.js new TypeError(`Invalid value for ${name}`)', "names the setting for the log; the panel's fields refuse such a value first with their own line"],
+  // Errors for a call that names something the code doesn't have: a bug, never shown.
+  ['src/core/dom/posts.js new Error(`Unknown post event: ${type}`)', 'a bug, never shown'],
+  ['src/core/settings.js new Error(`Duplicate setting key: ${spec.key}`)', 'a bug, never shown'],
+  ['src/core/settings.js new Error(`Unknown setting: ${key}`)', 'a bug, never shown'],
+  ['src/features/downloads/export-format.js new TypeError(`No columns for ${kind}`)', 'a bug, never shown'],
+  ['src/features/feed/feed-category.js new Error(`${category} is not a feed category`)', 'a bug, never shown'],
+  ['src/ui/quick-setups.js new Error(`Quick setup has an unknown switch: ${key}`)', 'a bug, never shown'],
+  ['src/ui/quick-setups.js new Error(`Unknown Quick setup: ${id}`)', 'a bug, never shown'],
 ]);
 
 async function sources(dir) {
@@ -60,6 +82,18 @@ function walk(node, fn, ancestors = []) {
   ancestors.pop();
 }
 
+// The fixed strings an expression can be on its own, without following names: either side of
+// || ?? or ?:, and what String() is given.
+function literalWords(node) {
+  if (!node) return [];
+  if (node.type === 'Literal') return typeof node.value === 'string' ? [node.value] : [];
+  if (node.type === 'TemplateLiteral') return node.expressions.length ? [] : [node.quasis[0].value.cooked];
+  if (node.type === 'LogicalExpression') return [...literalWords(node.left), ...literalWords(node.right)];
+  if (node.type === 'ConditionalExpression') return [...literalWords(node.consequent), ...literalWords(node.alternate)];
+  if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'String') return literalWords(node.arguments[0]);
+  return [];
+}
+
 const isFunction = (node) => /Function/.test(node?.type ?? '');
 const keyName = (property) => (property.computed ? null : property.key?.name ?? (typeof property.key?.value === 'string' ? property.key.value : null));
 const calleeName = (call) => (call.callee.type === 'Identifier' ? call.callee.name : call.callee.type === 'MemberExpression' && !call.callee.computed ? call.callee.property.name : null);
@@ -72,6 +106,7 @@ function readSource(path, text) {
   const properties = new Map();
   const imports = new Map();
   const calls = [];
+  const errors = [];
   walk(ast, (node, ancestors) => {
     if (node.type === 'ImportDeclaration' && node.source.value.startsWith('.')) {
       const from = resolvePath(dirname(path), node.source.value);
@@ -92,9 +127,12 @@ function readSource(path, text) {
     }
     if (node.type === 'CallExpression') calls.push({ node, ancestors: [...ancestors] });
     // Fixed errors travel through shared feedback helpers before t(error.message) shows them.
-    if (node.type === 'NewExpression' && ['Error', 'TypeError', 'RangeError', 'SyntaxError'].includes(node.callee.name) && node.arguments[0]) pushTo(properties, 'message', node.arguments[0]);
+    if (node.type === 'NewExpression' && ['Error', 'TypeError', 'RangeError', 'SyntaxError'].includes(node.callee.name) && node.arguments[0]) {
+      pushTo(properties, 'message', node.arguments[0]);
+      errors.push({ node, ancestors: [...ancestors] });
+    }
   });
-  return { path, text, constants, functions, properties, imports, calls };
+  return { path, text, constants, functions, properties, imports, calls, errors };
 }
 
 export async function collectPhrases() {
@@ -136,9 +174,11 @@ export async function collectPhrases() {
         const values = node.properties.map((property) => (property.type === 'Property' ? resolve(file, property.value, ancestors, seen) : null));
         return values.includes(null) ? null : values.flat();
       }
-      // text(video): what the function it names can return.
+      // text(video) or reasonFor(message): what the function it names can return. A t(),
+      // english() or plural() call's words are counted where it's made, so it adds none here.
       case 'CallExpression':
-        return node.callee.type === 'Identifier' ? resolve(file, node.callee, ancestors, seen) : null;
+        if (node.callee.type !== 'Identifier') return null;
+        return SHOWN_BY.includes(node.callee.name) ? [] : resolve(file, node.callee, ancestors, seen);
       case 'Identifier':
         return resolveName(file, node.name, ancestors, seen);
       case 'MemberExpression': {
@@ -160,6 +200,42 @@ export async function collectPhrases() {
     const from = file.imports.get(name);
     const other = from && files.get(from.from);
     return other?.constants.has(from.name) ? { file: other, node: other.constants.get(from.name) } : null;
+  }
+
+  // A function in this file, or one exported by the file it was imported from.
+  function functionOf(file, name) {
+    if (file.functions.has(name)) return { file, node: file.functions.get(name) };
+    const from = file.imports.get(name);
+    const other = from && files.get(from.from);
+    return other?.functions.has(from.name) ? { file: other, node: other.functions.get(from.name) } : null;
+  }
+
+  // What a function returns: an arrow's body, or every return in its own body (not in the
+  // functions inside it), each followed with the function as its scope.
+  function returnsOf(file, fn, seen) {
+    if (fn.body.type !== 'BlockStatement') return resolve(file, fn.body, [fn], seen);
+    const values = [];
+    walk(fn.body, (node, ancestors) => {
+      if (node.type === 'ReturnStatement' && !ancestors.some(isFunction)) values.push(node.argument ? resolve(file, node.argument, [fn, ...ancestors], seen) : []);
+    });
+    return !values.length || values.includes(null) ? null : values.flat();
+  }
+
+  // A fixed error's words. Both sides of `theirs || 'ours'` count, so the fallback is kept even
+  // when theirs (the browser's or a manager's own text) can't be followed and the call is
+  // reported.
+  function messageWords(file, node, ancestors) {
+    if (node.type === 'LogicalExpression' || node.type === 'ConditionalExpression') {
+      const parts = (node.type === 'LogicalExpression' ? [node.left, node.right] : [node.consequent, node.alternate]).map((part) => messageWords(file, part, ancestors));
+      return { words: parts.flatMap((part) => part.words), followed: parts.every((part) => part.followed) };
+    }
+    // A property of something handed in (an answer's error, a caught error's message) carries
+    // that thing's words, not the same-named properties this file writes. A lookup table is the
+    // script's own.
+    const table = node.type === 'MemberExpression' && node.object.type === 'Identifier' ? constantOf(file, node.object.name) : null;
+    if (node.type === 'MemberExpression' && table?.node.type !== 'ObjectExpression') return { words: [], followed: false };
+    const found = resolve(file, node, ancestors);
+    return { words: found ?? [], followed: found !== null };
   }
 
   // Every string a property gets, followed where it can be: an action's label or a busyLabel
@@ -197,7 +273,9 @@ export async function collectPhrases() {
       }
     }
     const constant = constantOf(file, name);
-    return constant ? resolve(constant.file, constant.node, [], seen) : null;
+    if (constant) return resolve(constant.file, constant.node, [], seen);
+    const fn = functionOf(file, name);
+    return fn ? returnsOf(fn.file, fn.node, seen) : null;
   }
 
   function resolveArgument(file, fn, index, seen) {
@@ -211,12 +289,21 @@ export async function collectPhrases() {
   const add = (found) => { for (const phrase of found) if (phrase) phrases.add(phrase); };
   for (const file of files.values()) {
     const at = relative(ROOT, file.path).split(sep).join('/');
+    const missedAt = (node) => {
+      const call = `${at} ${file.text.slice(node.start, node.end)}`;
+      if (!PASS_THROUGH.has(call)) unresolved.push(`${call} (line ${node.loc.start.line})`);
+    };
+    // A fixed error's message reaches the template through the shared message pool, which skips
+    // what it can't follow. Followed here in its own scope, so one built from a call or a
+    // parameter it can't trace is reported instead of dropping out of the template.
+    for (const { node, ancestors } of file.errors) {
+      const { words, followed } = messageWords(file, node.arguments[0], ancestors);
+      add(words);
+      if (!followed) missedAt(node);
+    }
     for (const { node, ancestors } of file.calls) {
       const name = node.callee.type === 'Identifier' ? node.callee.name : null;
-      const missed = () => {
-        const call = `${at} ${file.text.slice(node.start, node.end)}`;
-        if (!PASS_THROUGH.has(call)) unresolved.push(`${call} (line ${node.loc.start.line})`);
-      };
+      const missed = () => missedAt(node);
       if (name === 't' || name === 'english') {
         const found = resolve(file, node.arguments[0], ancestors);
         if (found === null) missed();
@@ -243,6 +330,20 @@ export async function collectPhrases() {
         else add(found);
       }
     }
+  }
+
+  // The extension's own failure words. A request it can't do comes back as message.error
+  // (src/core/bridge.js), and a download's notice shows that reason (reasonOf in
+  // src/features/downloads/shared.js). So its plain Error messages and the errors it answers
+  // with count, the fallback after || included. The collector can't tell a download's reply from
+  // a storage request's, so the storage words come along too. A TypeError there is a malformed
+  // request, a bug, never shown.
+  for (const path of await sources(EXTENSION)) {
+    const ast = parse(await readFile(path, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
+    walk(ast, (node) => {
+      if (node.type === 'NewExpression' && node.callee.name === 'Error') add(literalWords(node.arguments[0]));
+      if (node.type === 'Property' && keyName(node) === 'error') add(literalWords(node.value));
+    });
   }
 
   // The feature list's own words, drawn through t(feature.title) and the like.

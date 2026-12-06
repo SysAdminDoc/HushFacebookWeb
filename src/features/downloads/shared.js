@@ -16,11 +16,16 @@ const NOTICE_AFTER = 1500;
 const isError = (value) => value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
 // A reason that names an address could carry the poster's name, whatever threw it.
 const ADDRESS = /[a-z][a-z\d+.-]*:\/\/|www\.|\.(?:com|net|org)\b/i;
+// The file fetch's own reason (core/media-fetch.js), which names the status Facebook's file
+// server answered with, so it's translated around the number.
+const SERVER_ANSWER = /^the server answered (\d{3})$/;
 // Its own full stop and anything unseen after it (spaces, zero-width marks) go, since the
 // sentence it goes into has one. Empty when there's nothing safe to show.
 const reasonOf = (error) => {
   const message = isError(error) && typeof error.message === 'string' ? error.message : '';
-  return message && !ADDRESS.test(message) ? t(message).replace(/[.\s\p{Cf}]+$/u, '') : '';
+  if (!message || ADDRESS.test(message)) return '';
+  const status = SERVER_ANSWER.exec(message)?.[1];
+  return (status ? t('the server answered {status}', { status }) : t(message)).replace(/[.\s\p{Cf}]+$/u, '');
 };
 
 export const QUALITY_OPTION = {
