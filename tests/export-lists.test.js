@@ -12,7 +12,7 @@ import exportLists, {
   LIST_MARKERS, REFRESH_MS, collectionOf, createListBook, drawnPeople, findBlockedList, listRoute, personLink, readLists,
   sameLabelRows, savedItems, savedLink, scrollerOf, startExportLists, tabStops,
 } from '../src/features/downloads/export-lists.js';
-import { createListBar, createLoader } from '../src/features/downloads/export-bar.js';
+import { createLoader } from '../src/features/downloads/export-bar.js';
 import { COLUMNS, csvField, exportFileName, guardFormula, toCsv, toTxt } from '../src/features/downloads/export-format.js';
 import { SECTIONS } from '../src/features/sections.js';
 
