@@ -8,7 +8,7 @@ import { testWindow } from './helpers/dom.js';
 import { MARK, NOTE, OWN, OWN_REASONS, createHider, hideCss } from '../src/core/dom/hide.js';
 import { NOTE_COLORS } from '../src/core/dom/note-colors.js';
 import { createPostTracker } from '../src/core/dom/posts.js';
-import { setLanguage, t } from '../src/core/i18n.js';
+import { english, setLanguage, t } from '../src/core/i18n.js';
 import { createSettings } from '../src/core/settings.js';
 import { createMemoryStorage } from '../src/core/storage.js';
 import { renderFeatureCss } from '../src/core/style.js';
@@ -333,7 +333,7 @@ test('a base style that throws is logged and the rest still render', () => {
     { id: 'broken', css: () => { throw new Error('no'); } },
     { id: 'fine', css: () => '.x{}' },
   ];
-  assert.equal(renderFeatureCss([], settings, { error: (message) => errors.push(message) }, base), '/* fine */\n.x{}');
+  assert.equal(renderFeatureCss([], settings, { error: (message, detail, vars) => errors.push(english(message, vars)) }, base), '/* fine */\n.x{}');
   assert.deepEqual(errors, ["The broken styles couldn't be built"]);
 });
 

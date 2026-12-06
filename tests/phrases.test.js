@@ -40,6 +40,7 @@ test('the template holds what each kind of call shows, and no names that stay as
     'the server answered {status}', // a fetch's status, translated around the number
     'that file name is not safe', // the extension's own error, which a download's notice shows
     'too many extension requests were sent', // the extension's answer to a request it refuses
+    'Network rule "{rule}" failed, so Facebook got its original data', // a logged phrase with its vars
   ]) assert.equal(template[phrase], phrase, phrase);
   assert.ok(!('invalid storage mutation' in template), "the extension's TypeErrors are malformed requests, never shown");
   assert.deepEqual(template['{count} settings changed'], { one: '{count} setting changed', other: '{count} settings changed' });

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import keepFeedPlace, { CONSTANTS, LIMITS, NEVER, ROUTES, holdLimits, holdRouteCheck } from '../src/features/feed/keep-feed-place.js';
 import { afterModuleRuns, whenModule } from '../src/core/modules.js';
+import { english } from '../src/core/i18n.js';
 
 // Facebook's two modules, shaped the way the served code builds them (run 34): plain exports
 // set one by one, the limits in milliseconds. The opened-post limit comes from an experiment
@@ -419,7 +420,7 @@ test("limits Facebook made into something else are reported, and Facebook's valu
 test("an error in the hook goes to the script's log and never into Facebook's loader", () => {
   const fb = page();
   const errors = [];
-  const log = { error: (message) => errors.push(message) };
+  const log = { error: (message, detail, vars) => errors.push(english(message, vars)) };
   afterModuleRuns(fb.win, CONSTANTS, () => {
     throw new Error('boom');
   }, { log });

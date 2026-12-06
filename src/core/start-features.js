@@ -25,7 +25,7 @@ export function startFeatures({ features, net, settings, log, unavailable, conte
       });
     } catch (error) {
       unavailable.set(feature.id, 'failed');
-      log.error(`${feature.title} couldn't start`, error);
+      log.error("{feature} couldn't start", error, { feature: feature.title });
     }
   }
 }

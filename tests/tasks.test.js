@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { CHECK_KEY, checkStorage, createDailyTasks, DAY, MIRROR_DB, MIRROR_KEY, pageMirror, RECENT, scheduleStorageCheck, TASKS_KEY, whenMirrorReady } from '../src/core/tasks.js';
 import { createMemoryStorage } from '../src/core/storage.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
-import { setLanguage } from '../src/core/i18n.js';
+import { english, setLanguage } from '../src/core/i18n.js';
 
 const T0 = Date.UTC(2026, 9, 11, 12, 0, 0);
 
@@ -57,7 +57,7 @@ test('daily jobs wait for authoritative extension storage before deciding what i
 test('a job that throws is logged and still counts as run; junk in the table is ignored', () => {
   const storage = createMemoryStorage({ [TASKS_KEY]: ['junk'] });
   const errors = [];
-  const tasks = createDailyTasks({ storage, log: { error: (message) => errors.push(message) }, now: () => T0 });
+  const tasks = createDailyTasks({ storage, log: { error: (message, detail, vars) => errors.push(english(message, vars)) }, now: () => T0 });
   tasks.add('broken', () => { throw new Error('nope'); });
   tasks.add('fine', () => {});
   assert.deepEqual(tasks.runDue(), ['broken', 'fine']);

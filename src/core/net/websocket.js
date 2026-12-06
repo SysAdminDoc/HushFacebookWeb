@@ -29,7 +29,7 @@ export function patchWebSocket(win, { log, startup, replace = (object, key, valu
   const fail = (rule, error) => {
     if (failed.has(rule.id)) return;
     failed.add(rule.id);
-    log.error(`Socket rule "${rule.id}" failed, so Facebook's message went out unchanged`, error);
+    log.error("Socket rule \"{rule}\" failed, so Facebook's message went out unchanged", error, { rule: rule.id });
   };
 
   // A task a rule took out never gets a reply, and the page would send it again forever with its

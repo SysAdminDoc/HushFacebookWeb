@@ -1771,6 +1771,35 @@ test('an error notice reads in the chosen language, and one built as it was logg
   }
 });
 
+test("an error logged as a phrase with vars reads in the chosen language and names the rule or feature, while the log keeps the English", async (t) => {
+  t.after(() => setLanguage('en'));
+  for (const [phrase, vars, english, shown] of [
+    ['Network rule "{rule}" failed, so Facebook got its original data', { rule: 'hideAds' }, 'Network rule "hideAds" failed, so Facebook got its original data', 'Сетевое правило «hideAds» дало сбой, поэтому Facebook получил исходные данные. Подробности в Диагностике.'],
+    ["{feature} couldn't start", { feature: 'Hide sponsored posts' }, "Hide sponsored posts couldn't start", 'Не удалось запустить функцию «Скрывать рекламные публикации». Подробности в Диагностике.'],
+    // A phrase the catalog lacks says something went wrong, even when its vars translate.
+    ['{feature} broke in a way no catalog has', { feature: 'Hide sponsored posts' }, 'Hide sponsored posts broke in a way no catalog has', 'Что-то пошло не так. Подробности в Диагностике.'],
+  ]) {
+    const { shadow, log, settings } = setup();
+    await settings.set('ui.language', 'ru');
+    const entry = log.error(phrase, new Error('boom'), vars);
+    assert.equal(entry.message, english);
+    assert.deepEqual([entry.phrase, entry.vars], [phrase, vars]);
+    assert.equal(shadow.querySelector('.toast.error span')?.textContent, shown);
+  }
+});
+
+test("a backup this version can't use is refused in the chosen language, while the log keeps the English", async (t) => {
+  t.after(() => setLanguage('en'));
+  const context = setup();
+  await context.settings.set('ui.language', 'ru');
+  context.panel.open('general');
+  await restoreFile(context, JSON.stringify({ app: 'HushFacebook Web', schema: 1, version: '0.0.1', settings: { paused: 'yes' } }));
+  assert.match(context.shadow.querySelector('.toast.error span')?.textContent ?? '', /^В этой резервной копии есть значение, которое эта версия не может использовать: Приостановить HushFacebook Web, поэтому ничего не изменилось\. /);
+  const logged = context.log.entries().filter((entry) => entry.level === 'error').at(-1);
+  assert.equal(logged?.message, 'A settings action failed. Try again');
+  assert.match(logged?.detail ?? '', /^TypeError: That backup has a value this version can't use for Pause HushFacebook Web, so nothing changed\n/);
+});
+
 test('backup includes rejected validated choices and leaves invalid field text behind', async () => {
   const { storage, control } = laterStorage({});
   const features = [{ id: 'demo', section: 'feed', title: 'Demo', default: true, options: [{ key: 'days', type: 'number', label: 'Days', default: 7, min: 1, max: 30 }] }];

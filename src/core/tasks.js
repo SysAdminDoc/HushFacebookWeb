@@ -56,7 +56,7 @@ export function createDailyTasks({ storage, log, now = () => Date.now() }) {
       try {
         task.run();
       } catch (error) {
-        log?.error(`The daily job "${task.id}" failed`, error);
+        log?.error('The daily job "{task}" failed', error, { task: task.id });
       }
       table[task.id] = now();
       ran.push(task.id);

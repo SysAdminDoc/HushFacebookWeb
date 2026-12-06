@@ -1,7 +1,10 @@
 // Console logging plus a ring buffer that the Diagnostics section shows and copies. Copy report
 // takes the message and, for the detail, only its code: an error's name, or the kind of value.
 // So a message holds the script's own words, and anything from the page or the person's
-// settings (an address, a file name, a filter line) goes in the detail.
+// settings (an address, a file name, a filter line) goes in the detail. A message built around
+// the script's own names (a rule's id, a feature's title) is a phrase with {names} and its vars.
+
+import { english } from './i18n.js';
 
 const LEVELS = ['debug', 'info', 'warn', 'error'];
 
@@ -9,8 +12,12 @@ export function createLog({ capacity = 400, sink = globalThis.console, now = () 
   const entries = [];
   const listeners = new Set();
 
-  function write(level, message, detail) {
-    const entry = { time: now().toISOString(), level, message: String(message) };
+  // vars fills the message's {names}. The entry keeps the English, and the phrase and its vars
+  // too, so the error notice can say it in the chosen language.
+  function write(level, message, detail, vars) {
+    const text = String(message);
+    const entry = { time: now().toISOString(), level, message: vars ? english(text, vars) : text };
+    if (vars) Object.assign(entry, { phrase: text, vars: { ...vars } });
     if (detail !== undefined) {
       entry.detail = describe(detail);
       entry.code = codeOf(detail);
@@ -23,7 +30,7 @@ export function createLog({ capacity = 400, sink = globalThis.console, now = () 
     return entry;
   }
 
-  const log = Object.fromEntries(LEVELS.map((level) => [level, (message, detail) => write(level, message, detail)]));
+  const log = Object.fromEntries(LEVELS.map((level) => [level, (message, detail, vars) => write(level, message, detail, vars)]));
   log.entries = () => entries.slice();
   log.subscribe = (listener) => {
     listeners.add(listener);

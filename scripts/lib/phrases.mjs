@@ -38,6 +38,10 @@ export const PASS_THROUGH = new Map([
   ["src/ui/panel.js t(diagnostics.statusOf(node.getAttribute('data-status-for')) ?? '')", "a feature's status line (diagnostics.status), none so far"],
   ['src/ui/panel.js t(found.empty)', 'an empty link list, from the actions.links calls'],
   ['src/core/tasks.js t(result.phrase, { ...result.vars, keeper: t(KEEPER) })', "the storage check's phrases, read from english(phrase) in failure()"],
+  ['src/core/log.js english(text, vars)', 'a logged phrase, collected from its log.error call'],
+  ['src/ui/panel.js t(entry.phrase, vars)', 'a logged phrase, collected from its log.error call'],
+  ['src/ui/panel.js t(entry.phrase)', 'a logged phrase, collected from its log.error call'],
+  ['src/ui/panel.js t(String(value))', "a logged phrase's vars: a feature's title from the feature list, or a rule's id"],
   // Errors whose text comes from outside the script, with the script's own fallback collected.
   ["src/core/bridge.js new Error(String(meta.error) || 'the browser could not verify a storage change')", "the browser's own words for a failed storage change"],
   ["src/core/download.js new Error(describe(error?.error) || describe(error?.details) || 'the manager could not save it')", "the userscript manager's or the browser's own words for a failed save, or in the extension its own, collected from extension/"],
@@ -319,9 +323,10 @@ export async function collectPhrases() {
         if (found === null) missed();
         else add(found);
       } else if (node.callee.type === 'MemberExpression' && calleeName(node) === 'error' && node.callee.object.name === 'log') {
-        // An error's message: the panel's error notice shows it through t(entry.message). One
-        // built as it's logged, around a rule's id or a feature's name, can't be in a catalog,
-        // so the notice says something went wrong in the chosen language instead.
+        // An error's message: the panel's error notice shows it through t(entry.message), or
+        // t(entry.phrase, vars) for one logged as a phrase around a rule's id or a feature's title.
+        // One built as it's logged can't be in a catalog, so the notice says something went wrong
+        // in the chosen language instead.
         const found = resolve(file, node.arguments[0], ancestors);
         if (found !== null) add(found);
       } else if (node.callee.type === 'MemberExpression' && calleeName(node) === 'links' && node.callee.object.name === 'actions' && node.arguments.length === 2) {

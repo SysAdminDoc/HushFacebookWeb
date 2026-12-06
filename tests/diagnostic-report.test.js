@@ -235,12 +235,35 @@ function messageValues(text, allowed = []) {
   for (const match of text.matchAll(/\blog\s*\??\.\s*(?:debug|info|warn|error)\s*(?:\?\.)?\(/g)) {
     calls++;
     const start = match.index + match[0].length;
-    const message = text.slice(start, codeEnd(text, start, ',)')).trim();
+    const end = codeEnd(text, start, ',)');
+    const message = text.slice(start, end).trim();
+    // A phrase's vars (the third argument) fill its {names}, so each value goes in the message too.
+    for (const value of varsValues(text, end)) if (!allowed.includes(value)) values.push(value);
     if (/^['"]/.test(message) && stringEnd(message, 0) === message.length - 1) continue;
     const template = message.startsWith('`') && templateEnd(message, 0) === message.length - 1;
     for (const value of template ? interpolations(message) : [message]) if (!allowed.includes(value)) values.push(value);
   }
   return { calls, values };
+}
+
+// The values of a log call's vars, given where its message ends: each property's value, a
+// shorthand property's name, or the whole argument when it isn't an object written out.
+function varsValues(text, messageEnd) {
+  if (text[messageEnd] !== ',') return [];
+  const detailEnd = codeEnd(text, messageEnd + 1, ',)');
+  if (text[detailEnd] !== ',') return [];
+  const vars = text.slice(detailEnd + 1, codeEnd(text, detailEnd + 1, ',)')).trim();
+  if (!vars) return [];
+  if (!vars.startsWith('{') || codeEnd(vars, 1, '}') !== vars.length - 1) return [vars];
+  const values = [];
+  for (let i = 1; i < vars.length - 1;) {
+    const stop = codeEnd(vars, i, ',}');
+    const entry = vars.slice(i, stop).trim();
+    const colon = codeEnd(entry, 0, ':');
+    if (entry) values.push(colon < entry.length ? entry.slice(colon + 1).trim() : entry);
+    i = stop + 1;
+  }
+  return values;
 }
 
 test('the log message scan catches what a message could carry', () => {
@@ -253,6 +276,8 @@ test('the log message scan catches what a message could carry', () => {
   assert.deepEqual(messageValues(sample).values, ["'Saved ' + name", 'a ? `x ${b}` : c', 'path']);
   assert.equal(messageValues(sample).calls, 4);
   assert.deepEqual(messageValues('log.info(`at ${path}`);').values, ['path']);
+  assert.deepEqual(messageValues("log.error(\"Couldn't open {address}\", error, { address: location.href, name });").values, ['location.href', 'name'], "a phrase's vars");
+  assert.deepEqual(messageValues("log.error('Failed {rule}', error, vars);").values, ['vars']);
 });
 
 test('log messages name only values the script owns', () => {

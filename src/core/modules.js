@@ -18,11 +18,11 @@ export function whenModule(win, name, callback, { log } = {}) {
         try {
           callback(exports);
         } catch (error) {
-          log?.error(`Couldn't use Facebook's ${name}`, error);
+          log?.error("Couldn't use Facebook's {name}", error, { name });
         }
       });
     } catch (error) {
-      log?.error(`Couldn't ask Facebook for ${name}`, error);
+      log?.error("Couldn't ask Facebook for {name}", error, { name });
     }
   };
   ask();
@@ -121,7 +121,7 @@ function afterFactory(win, factory, watchers) {
         try {
           callback(exports);
         } catch (error) {
-          log?.error(`Couldn't use Facebook's ${name}`, error);
+          log?.error("Couldn't use Facebook's {name}", error, { name });
         }
       }
     }

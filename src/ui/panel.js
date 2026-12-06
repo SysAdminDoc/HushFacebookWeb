@@ -1631,11 +1631,14 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     if (force) lastErrorNotice?.dismiss();
     lastErrorToast = Date.now();
     // The log keeps the English. The notice shows it translated where the catalog has it, and a
-    // message that already ends its sentence doesn't get a second period. One built as it was
-    // logged, around a rule's id or a feature's name, has no translation, so in a language that
-    // has a catalog the notice says something went wrong and Diagnostics has the English.
-    const own = t(entry.message);
-    const message = translated ?? (own === entry.message && t(SOMETHING_WRONG) !== SOMETHING_WRONG ? t(SOMETHING_WRONG) : own);
+    // message that already ends its sentence doesn't get a second period. One logged as a phrase
+    // with vars (a rule's id, a feature's title) is said again from the phrase, its vars
+    // translated too. A message the catalog doesn't have, in a language that has a catalog, makes
+    // the notice say something went wrong, and Diagnostics has the English.
+    const vars = entry.phrase ? Object.fromEntries(Object.entries(entry.vars ?? {}).map(([name, value]) => [name, t(String(value))])) : undefined;
+    const own = entry.phrase ? t(entry.phrase, vars) : t(entry.message);
+    const untranslated = entry.phrase ? t(entry.phrase) === entry.phrase : own === entry.message;
+    const message = translated ?? (untranslated && t(SOMETHING_WRONG) !== SOMETHING_WRONG ? t(SOMETHING_WRONG) : own);
     const text = /[.!?。！？]$/.test(message) ? t('{message} Details are in Diagnostics.', { message }) : t('{message}. Details are in Diagnostics.', { message });
     lastErrorNotice = toast(text, { tone: 'error', action: { label: 'Open', run: () => open('diagnostics') } });
   };

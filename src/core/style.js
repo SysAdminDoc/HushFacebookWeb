@@ -12,7 +12,7 @@ export function renderFeatureCss(features, settings, log, base = []) {
       try {
         parts.push(`/* ${part.id} */\n${part.css(settings.get)}`);
       } catch (error) {
-        log?.error(`The ${part.id} styles couldn't be built`, error);
+        log?.error("The {part} styles couldn't be built", error, { part: part.id });
       }
     }
   }
@@ -21,7 +21,7 @@ export function renderFeatureCss(features, settings, log, base = []) {
     try {
       parts.push(`/* ${feature.id} */\n${typeof feature.css === 'function' ? feature.css(settings.get) : feature.css}`);
     } catch (error) {
-      log?.error(`${feature.title}: its styles couldn't be built`, error);
+      log?.error("{feature}: its styles couldn't be built", error, { feature: feature.title });
     }
   }
   return parts.join('\n');

@@ -300,7 +300,7 @@ export function installNetworkHooks({ win, log, startup }) {
   const onError = (rule, error) => {
     if (failed.has(rule.id)) return;
     failed.add(rule.id);
-    log.error(`Network rule "${rule.id}" failed, so Facebook got its original data`, error);
+    log.error('Network rule "{rule}" failed, so Facebook got its original data', error, { rule: rule.id });
   };
 
   const matches = (rule, ctx) => {
@@ -332,7 +332,7 @@ export function installNetworkHooks({ win, log, startup }) {
     } catch (error) {
       if (!failed.has(rule.id)) {
         failed.add(rule.id);
-        log.error(`Network rule "${rule.id}" couldn't make its answer, so the page got an empty one`, error);
+        log.error("Network rule \"{rule}\" couldn't make its answer, so the page got an empty one", error, { rule: rule.id });
       }
       return '{}';
     }
