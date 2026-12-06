@@ -43,6 +43,7 @@ export const PASS_THROUGH = new Map([
   ["src/core/download.js new Error(describe(error?.error) || describe(error?.details) || 'the manager could not save it')", "the userscript manager's or the browser's own words for a failed save, or in the extension its own, collected from extension/"],
   ["src/core/bridge.js new Error(message.error || 'the extension could not do it')", "the extension's own words, collected from extension/, or the browser's"],
   ['src/core/net/hooks.js new Error(message)', "the browser's InvalidStateError text, which only Facebook's code sees"],
+  ['src/core/settings.js new TypeError(inEnglish(() => invalidBackupMessage(invalid, parsed.version)))', "the English of invalidBackupMessage's own t() and plural() calls"],
   // Errors that name a number or a key. The status is shown as t('the server answered {status}')
   // by reasonOf in src/features/downloads/shared.js.
   ['src/core/media-fetch.js new Error(`the server answered ${response.status}`)', 'the status of a file fetch, translated around the number where downloads show it'],

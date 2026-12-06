@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { setLanguage } from '../src/core/i18n.js';
+import { language, setLanguage } from '../src/core/i18n.js';
 import { createLog } from '../src/core/log.js';
 import {
   accountFromCookie, accountTag, buildSchema, claimFor, createSettings, EXPORT_SCHEMA, isValid,
@@ -1354,17 +1354,27 @@ test('olderThan compares release numbers and refuses anything else', () => {
   assert.equal(olderThan(undefined, '0.0.2'), false);
 });
 
-// The message goes straight onto the panel's notice, so it's built in the chosen language.
-test("a backup this version can't use says so in the chosen language, naming the setting as the panel does", (t) => {
+// The panel's notice shows the sentence in the chosen language (shown), and the error's message,
+// which the log and Copy report keep, stays in English.
+test("a backup this version can't use says so in the chosen language, naming the setting as the panel does, and logs the English", (t) => {
   t.after(() => setLanguage('en'));
   setLanguage('ru');
   const settings = createSettings({ storage: createMemoryStorage(), features: adSwitches, version: '0.0.1' });
   const backup = (values, version = '0.0.1') => JSON.stringify({ app: 'HushFacebook Web', schema: EXPORT_SCHEMA, version, settings: values });
-  for (const [values, version, message] of [
-    [{ paused: 'yes' }, '0.0.1', 'В этой резервной копии есть значение, которое эта версия не может использовать: Приостановить HushFacebook Web, поэтому ничего не изменилось'],
-    [{ paused: 'yes', 'ui.launcher': 'no', 'ui.toolbarCount': 2 }, '9.0.0', 'В этой резервной копии есть значения, которые эта версия не может использовать: Приостановить HushFacebook Web и ещё 2, поэтому ничего не изменилось. Копия из версии 9.0.0, так что обновите HushFacebook Web и восстановите её ещё раз'],
+  for (const [values, version, shown, message] of [
+    [{ paused: 'yes' }, '0.0.1', 'В этой резервной копии есть значение, которое эта версия не может использовать: Приостановить HushFacebook Web, поэтому ничего не изменилось', "That backup has a value this version can't use for Pause HushFacebook Web, so nothing changed"],
+    [{ paused: 'yes', 'ui.launcher': 'no', 'ui.toolbarCount': 2 }, '9.0.0', 'В этой резервной копии есть значения, которые эта версия не может использовать: Приостановить HushFacebook Web и ещё 2, поэтому ничего не изменилось. Копия из версии 9.0.0, так что обновите HushFacebook Web и восстановите её ещё раз', "That backup has values this version can't use for Pause HushFacebook Web and 2 more, so nothing changed. It's from version 9.0.0, so update HushFacebook Web and restore it again"],
   ]) {
-    assert.throws(() => settings.importJson(backup(values, version)), (error) => error instanceof TypeError && error.message === message);
+    let refusal = null;
+    try {
+      settings.importJson(backup(values, version));
+    } catch (error) {
+      refusal = error;
+    }
+    assert.ok(refusal instanceof TypeError, 'refused');
+    assert.equal(refusal.shown, shown);
+    assert.equal(refusal.message, message);
+    assert.equal(language().value, 'ru', 'the chosen language stays');
   }
 });
 

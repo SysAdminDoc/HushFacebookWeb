@@ -7,7 +7,7 @@
 // the settings everyone shared before, so nothing is lost on upgrade. Signed out, the shared
 // settings are used.
 
-import { LANGUAGES, plural, t } from './i18n.js';
+import { inEnglish, LANGUAGES, plural, t } from './i18n.js';
 import { sha256Hex } from './sha256.js';
 
 const STORAGE_KEY = 'settings';
@@ -1133,7 +1133,11 @@ export function createSettings({ storage, features, log, version = 'dev', accoun
       // version doesn't know are still left out below, so a newer backup restores the rest.
       if (wrapped) {
         const invalid = Object.keys(changed).filter((key) => schema.has(key) && !isValid(schema.get(key), changed[key]));
-        if (invalid.length > 0) throw new TypeError(invalidBackupMessage(invalid, parsed.version));
+        // The log keeps the English. The panel shows the sentence in the chosen language.
+        if (invalid.length > 0) {
+          const shown = invalidBackupMessage(invalid, parsed.version);
+          throw Object.assign(new TypeError(inEnglish(() => invalidBackupMessage(invalid, parsed.version))), { shown });
+        }
       }
       const applied = [];
       const skipped = [];

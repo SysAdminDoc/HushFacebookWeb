@@ -7,6 +7,7 @@
 * A video saved as one file through the page keeps to the transfer limit now, the way a video in two parts already did, so a very long one can't fill the tab's memory.
 * Adding the activity kept from before accounts were separate no longer writes over a video spot another tab saved at the same moment.
 * When a save fails, the reason now reads in your language, the extension's own reasons and a server's error number included. So does the reason a filter line was skipped. Both used to show up in English.
+* A backup this version can't use is refused in your language, and Diagnostics' log keeps the English, like the rest of the log.
 * Keep posts you hide hidden counts a kept post Facebook draws into the spot another one held. Diagnostics' count used to skip it, though the post was still hidden.
 
 ## v0.0.61 (2026-12-05, unreleased)

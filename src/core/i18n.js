@@ -80,6 +80,18 @@ function fill(template, vars) {
 // The phrase as English shows it, whatever the language: search keeps these as aliases.
 export const english = (template, vars) => fill(template, vars);
 
+// What fn says in English, whatever the chosen language: an error's message, which the log and
+// Copy report keep in English, built by the same t() and plural() calls as the sentence shown.
+export function inEnglish(fn) {
+  const chosen = active;
+  active = LANGUAGES[0];
+  try {
+    return fn();
+  } finally {
+    active = chosen;
+  }
+}
+
 // A piece of a phrase the way the test layout draws a whole one (long text stretches it in its
 // own [ ]). The settings panel shows a row's help in two parts, and each part has to show the
 // stretch and its closing ] by itself.

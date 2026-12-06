@@ -1353,7 +1353,8 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
       if (undo) offerUndo(message);
       else toast(message);
     } catch (error) {
-      actionError(error instanceof TypeError ? error.message : "Couldn't restore settings. Choose a valid backup and try again", error);
+      // A refusal settings built in the chosen language carries it in shown, the English in message.
+      actionError(error instanceof TypeError ? error.shown ?? error.message : "Couldn't restore settings. Choose a valid backup and try again", error);
     } finally {
       pending.delete('import');
       pending.delete('restore');
