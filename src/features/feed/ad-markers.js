@@ -26,8 +26,11 @@
 //
 // Facebook renames ad fields per relay provider (GHLShouldChangeSponsoredDataFieldName and
 // friends were on in the 2026-10-10 capture): sponsored_data arrives as th_dat_spo and the
-// edge category is hashed into cat_sensitive {enc, cat: null}. Field names rotate, typenames
-// don't, so the label section's typename is the row that lasts.
+// edge category is hashed into cat_sensitive {enc, cat: null}. On 2026-12-08 the field came as
+// pso_tad_rens (AdGuard also lists qrz_ctx_seg), and its value's typename as SposnoredDaat,
+// which the page's own config maps back to SponsoredData (window.Env, q9k7m2x). Field names
+// rotate faster than typenames, so the label section's typename and the ad data's own one are
+// the rows that last.
 //
 // Facebook's own category for an edge (feed-category.js) backs the specific rows up. Every
 // category in 250 Home answers on 2026-10-22, against the switch that drops it:
@@ -66,6 +69,13 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 // own, out of reach, so every ad on that page gets drawn. The rows keyed on a field take records
 // only.
 const isRecord = (node) => isObject(node) && typeof node.__typename === 'string';
+
+// The ad data's typename, both spellings: Facebook's misspelled one, sent since about 2026-11-14,
+// and the real one the October captures carried.
+const AD_DATA_TYPENAMES = new Set(['SposnoredDaat', 'SponsoredData']);
+const AD_DATA_TEXT = [...AD_DATA_TYPENAMES].map((name) => `"${name}"`);
+// A record with a field of its own holding ad data, whatever the field is called this week.
+const hasAdData = (node) => isRecord(node) && Object.values(node).some((value) => isObject(value) && AD_DATA_TYPENAMES.has(value.__typename));
 
 const LABEL_TYPENAME = 'CometStorySponsoredLabelStrategy';
 const FOLLOW_TYPENAME = 'CometFeedStoryFollowButtonStrategy';
@@ -277,6 +287,27 @@ export const AD_MARKERS = [
     action: 'drop-node',
   },
   {
+    id: 'pso_tad_rens',
+    feature: 'hideSponsoredPosts',
+    surface: 'news feed',
+    seen: '2026-12-08: set on all 10 ads in 105 Home edges ({__typename: SposnoredDaat, ad_id, client_token, ...}) and null on every other story; th_dat_spo and qrz_ctx_seg were not sent',
+    text: ['"pso_tad_rens":{'],
+    except: REELS,
+    match: (edge, node) => isRecord(node) && node.pso_tad_rens != null,
+    action: 'drop-node',
+  },
+  // The next rename, before anyone has seen it: any field of the story whose value is ad data.
+  {
+    id: 'ad data',
+    feature: 'hideSponsoredPosts',
+    surface: 'news feed',
+    seen: '2026-12-08: the value of pso_tad_rens on every Home ad, and of sponsored_data on every ad between reels',
+    text: AD_DATA_TEXT,
+    except: REELS,
+    match: (edge, node) => hasAdData(node),
+    action: 'drop-node',
+  },
+  {
     id: 'sponsored label',
     feature: 'hideSponsoredPosts',
     surface: 'news feed',
@@ -370,16 +401,16 @@ export const AD_MARKERS = [
   // spelling), ad_id, ad_attachment_type: 'video_ad', ...}, as the page's first reel or streamed
   // in as an edge with a path of its own. Its later parts come deferred, with that edge's node in
   // their path, and land on nothing once the node is gone: with it gone the player never asked
-  // for the ad's video (useInstreamAdsHaloFetcherQuery). th_dat_spo is the same field renamed, as
-  // Facebook does on the feeds.
+  // for the ad's video (useInstreamAdsHaloFetcherQuery). th_dat_spo and pso_tad_rens are the same
+  // field renamed, as Facebook does on the feeds, and the value's typename catches the next name.
   {
     id: 'reel_ad',
     feature: 'hideSponsoredReels',
     surface: 'Reels and the video viewer (ads between reels)',
-    seen: '2026-11-14: 4 of 35 reels on /reel/ were ads with the script off, each a Story in viewer.video_feed_unit_feed carrying sponsored_data; none of 35 with it on, none with Hide sponsored posts off, and 1 of 35 with this switch off',
-    text: ['"sponsored_data":{', '"th_dat_spo":{'],
+    seen: '2026-11-14: 4 of 35 reels on /reel/ were ads with the script off, each a Story in viewer.video_feed_unit_feed carrying sponsored_data; none of 35 with it on, none with Hide sponsored posts off, and 1 of 35 with this switch off. 2026-12-08: still sponsored_data, on 8 of 39 reels',
+    text: ['"sponsored_data":{', '"th_dat_spo":{', '"pso_tad_rens":{', ...AD_DATA_TEXT],
     scope: REELS,
-    match: (edge, node) => isRecord(node) && (node.sponsored_data != null || node.th_dat_spo != null),
+    match: (edge, node) => isRecord(node) && (node.sponsored_data != null || node.th_dat_spo != null || node.pso_tad_rens != null || hasAdData(node)),
     action: 'drop-node',
   },
   // The row comes streamed in with a path of its own (live 2026-11-04: news_feed.edges[2] on two

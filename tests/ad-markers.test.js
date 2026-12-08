@@ -76,6 +76,10 @@ const SAMPLES = {
   cat_sensitive: () => edge2026('ad', { cat_sensitive: { enc: 'e'.repeat(64), cat: 'SPONSORED' } }),
   sponsored_data: () => ({ node: { __typename: 'Story', id: 'ad', sponsored_data: { ad_id: '1' } }, cursor: 'c' }),
   th_dat_spo: () => edge2026('ad', {}, { th_dat_spo: { is_demo_ad: false } }),
+  // The 2026-12-08 name, with the value's own typename as Facebook spells it.
+  pso_tad_rens: () => edge2026('ad', {}, { pso_tad_rens: { __typename: 'SposnoredDaat', ad_id: '1', client_token: 't', lbl_adv_iden: '1' } }),
+  // A name no row knows yet: the value's typename still says what it is.
+  'ad data': () => edge2026('ad', {}, { qrz_ctx_seg: { __typename: 'SposnoredDaat', ad_id: '1' } }),
   'sponsored label': labelOnly,
   // Home's right column as captured on 2026-10-21 (tests/fixtures/home-right-column.jsonl).
   AdsSideFeedUnit: () => ({
@@ -476,7 +480,35 @@ test("a row with an except steps aside on that answer only, and inline data isn'
   assert.equal(inScope({ scope: REELS }, inline, reel), false);
   assert.equal(inScope({ scope: FEEDS, except: REELS }, query('FBUnifiedVideoContainerQuery'), null), false);
   const owners = AD_MARKERS.filter((row) => row.except === REELS).map((row) => row.id);
-  assert.deepEqual(owners, ['sponsored_data', 'th_dat_spo'], 'the two rows reel_ad reads for step aside on its answer');
+  assert.deepEqual(owners, ['sponsored_data', 'th_dat_spo', 'pso_tad_rens', 'ad data'], 'the rows reel_ad reads for step aside on its answer');
+});
+
+test('an ad between reels is caught under any of its names, and by the typename alone', () => {
+  const rows = markersFor('hideSponsoredReels').rows;
+  const reel = (field, value) => ({ node: { __typename: 'Story', id: 'reel-ad', [field]: value }, cursor: 'r' });
+  for (const field of ['sponsored_data', 'th_dat_spo', 'pso_tad_rens', 'qrz_ctx_seg']) {
+    for (const typename of ['SposnoredDaat', 'SponsoredData']) {
+      assert.equal(adMarkerFor(reel(field, { __typename: typename, ad_id: '1' }), rows)?.id, 'reel_ad', `${field} as ${typename}`);
+    }
+  }
+  assert.equal(adMarkerFor(reel('pso_tad_rens', null), rows), null, 'an organic reel carries it empty');
+  assert.equal(adMarkerFor(reel('qrz_ctx_seg', { ad_id: '1' }), rows), null, 'an unknown field without the typename is left alone');
+  const text = markersFor('hideSponsoredReels').text;
+  assert.ok(['"pso_tad_rens":{', '"SposnoredDaat"', '"SponsoredData"'].every((marker) => text.includes(marker)), 'the prefilter lets each through');
+});
+
+// Home on 2026-12-08: the ad field arrived as pso_tad_rens on all 10 ads in 105 edges and was null
+// on every other story; th_dat_spo and qrz_ctx_seg weren't sent at all.
+test('the renamed ad field and the ad typename drop ads, and leave the empty field on organic posts alone', () => {
+  const rows = markersFor('hideSponsoredPosts').rows;
+  assert.equal(adMarkerFor(SAMPLES.pso_tad_rens(), rows)?.id, 'pso_tad_rens');
+  assert.equal(adMarkerFor(edge2026('organic', {}, { pso_tad_rens: null }), rows), null);
+  for (const typename of ['SposnoredDaat', 'SponsoredData']) {
+    assert.equal(adMarkerFor(edge2026('ad', {}, { qrz_ctx_seg: { __typename: typename } }), rows)?.id, 'ad data', typename);
+  }
+  // Other parts of an organic story are left alone, typename or not, and so is a bare node.
+  assert.equal(adMarkerFor(edge2026('organic', {}, { qrz_ctx_seg: { __typename: 'Something' } }), rows), null);
+  assert.equal(adMarkerFor({ node: { s: { __typename: 'SposnoredDaat' } }, cursor: 'c' }, rows), null, 'a bare node is never a record');
 });
 
 test('People you may know goes on its own switch, on Home and the groups feed only, and takes nothing else (#16)', () => {
@@ -678,5 +710,37 @@ test("Facebook's parse canary comes back whole, boxed or wrapped, while a real a
   const page = { data: { viewer: { news_feed: { edges: [edge2026('fine'), labelOnly(), SAMPLES.th_dat_spo()] } } } };
   const boxed = win.JSON.parse(`{"q7z":${JSON.stringify(page)}}`).q7z;
   assert.deepEqual(boxed.data.viewer.news_feed.edges.map((edge) => edge.node?.id ?? null), ['fine', null, null]);
+  net.teardown();
+});
+
+// The canary as the prelude built it on 2026-12-08: the padding key is picked by window.Env
+// (zw7qmx, k2vq or b3) and the label part, padded with tabs, comes when Env carries ubzald07.
+// The page's own data spelled the typename SposnoredDaat and named the field pso_tad_rens, so
+// the canary is checked with those too, in case the prelude follows.
+const LABEL_PART = (field, typename) => `,"__bbox":{"result":{"data":{"node":{"s":{"__typename":"${typename}"},"${field}":{"s":1}}}}}`;
+const canary2026 = (key, extra, pad, decoy = DECOY) =>
+  `{"data":${decoy},"edges":[${decoy}],"require":[${decoy}],"${key}":"3f0a7c1b9e42d685","extensions":{"is_final":true}${extra}${pad.repeat(4079)}}`;
+
+test("today's canary comes back whole under every padding key, and with the renamed field and typename", () => {
+  const win = { JSON: { parse: JSON.parse }, location: { href: 'https://www.facebook.com/' } };
+  const net = installNetworkHooks({ win, log: { error() {}, warn() {}, info() {}, debug() {} } });
+  for (const feature of new Set(AD_MARKERS.map((row) => row.feature))) net.transformResponses(adRule(feature, () => true));
+  const label = 'CometStorySponsoredLabelStrategy';
+  const decoys = [DECOY, '{"node":{"s":{"__typename":"SposnoredDaat"}}}', '{"node":{"pso_tad_rens":{"__typename":"SposnoredDaat"}}}'];
+  for (const key of ['zw7qmx', 'k2vq', 'b3']) {
+    for (const decoy of decoys) {
+      const texts = [canary2026(key, '', ' ', decoy)];
+      for (const field of ['th_dat_spo', 'pso_tad_rens', 'qrz_ctx_seg']) texts.push(canary2026(key, LABEL_PART(field, label), '\t', decoy));
+      for (const text of texts) {
+        assert.ok(AD_MARKER_TEXT.some((marker) => text.includes(marker)), 'the canary gets past the prefilter, so the rows do read it');
+        assert.equal(poisoned(win.JSON.parse(text)), false, `${key} ${decoy}`);
+        assert.equal(poisoned(win.JSON.parse(`[${text}]`)[0]), false, `${key} ${decoy} wrapped`);
+      }
+    }
+  }
+  // The same parse still takes a real ad under the new name.
+  const page = { data: { viewer: { news_feed: { edges: [edge2026('fine'), SAMPLES.pso_tad_rens(), SAMPLES['ad data']()] } } } };
+  const out = win.JSON.parse(JSON.stringify(page));
+  assert.deepEqual(out.data.viewer.news_feed.edges.map((edge) => edge.node?.id ?? null), ['fine', null, null]);
   net.teardown();
 });

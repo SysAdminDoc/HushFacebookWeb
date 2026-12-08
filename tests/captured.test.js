@@ -368,6 +368,30 @@ test('the ad in a captured Home page loses its story, and the edge keeps its cur
   assert.deepEqual(fired, ['th_dat_spo']);
 });
 
+// Captured 2026-12-08: a Home page whose one edge is an ad, its ad field now named pso_tad_rens
+// with the value typed SposnoredDaat. Each of the two new rows takes it on its own, in case the
+// label row goes the way of the field names.
+test('the renamed ad field in a captured Home page is caught by its own row, and by the typename alone', async () => {
+  const [line] = await fixtureLines('CometNewsFeedPaginationQuery-ad-2026-12.jsonl');
+  const NEW_AD = /"pso_tad_rens":\{|"SposnoredDaat"/;
+  assert.match(line, NEW_AD);
+  const before = parseLine(line);
+  assert.equal(before.data.viewer.news_feed.edges[0].node.pso_tad_rens.__typename, 'SposnoredDaat');
+  assert.equal('th_dat_spo' in before.data.viewer.news_feed.edges[0].node, false, 'the old name is gone');
+  const fired = [];
+  const ads = adRule('hideSponsoredPosts', () => true, (ids) => fired.push(...ids), { route: () => parseRoute('https://www.facebook.com/') });
+  const ctx = { transport: 'xhr', path: '/api/graphql/', friendlyName: 'CometNewsFeedPaginationQuery' };
+  const out = transformDocumentLine(line, [ads], ctx);
+  assert.doesNotMatch(out, NEW_AD);
+  const [edge] = parseLine(out).data.viewer.news_feed.edges;
+  assert.equal('node' in edge, false);
+  assert.equal(edge.cursor, before.data.viewer.news_feed.edges[0].cursor, 'paging still works');
+  assert.deepEqual(fired, ['pso_tad_rens']);
+  for (const id of ['pso_tad_rens', 'ad data']) {
+    assert.deepEqual(pruneRows(parseLine(line), AD_MARKERS.filter((row) => row.id === id)), [id], `${id} on its own`);
+  }
+});
+
 // Captured 2026-11-14 on /reel/ with the script off: the viewer's first answer, its first reel an
 // ad, then another ad streamed in as edge 1 and one of that ad's deferred parts.
 test('an ad between reels goes on Hide sponsored reels, and Hide sponsored posts leaves it to that switch', async () => {
