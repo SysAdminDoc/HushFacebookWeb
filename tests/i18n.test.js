@@ -1,5 +1,5 @@
-// The script's words in the chosen language: English as the key and fallback, Russian, and the
-// two test layouts that stand in for languages that aren't here yet.
+// The script's words in the chosen language: English as the key and fallback, Russian, Arabic,
+// and the two test layouts that stand in for languages that aren't here yet.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,12 +11,18 @@ afterEach(() => setLanguage('en'));
 const catalog = (name) => JSON.parse(readFileSync(new URL(`../translations/${name}.json`, import.meta.url), 'utf8'));
 const template = catalog('template');
 const russian = catalog('ru');
+const arabic = catalog('ar');
 const words = (text) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name))].sort();
 
 test('Russian is offered right after English, under its own name', () => {
   const { value, label, lang, dir, test: isTest } = LANGUAGES[1];
   assert.deepEqual({ value, label, lang, dir, isTest }, { value: 'ru', label: 'Русский', lang: 'ru', dir: 'ltr', isTest: undefined });
-  assert.deepEqual(LANGUAGES.map((entry) => entry.value), ['en', 'ru', 'long-test', 'rtl-test']);
+  assert.deepEqual(LANGUAGES.map((entry) => entry.value), ['en', 'ru', 'ar', 'long-test', 'rtl-test']);
+});
+
+test('Arabic is offered after Russian, under its own name, right to left', () => {
+  const { value, label, lang, dir, test: isTest } = LANGUAGES[2];
+  assert.deepEqual({ value, label, lang, dir, isTest }, { value: 'ar', label: 'العربية', lang: 'ar', dir: 'rtl', isTest: undefined });
 });
 
 test('the Russian catalog has every phrase the template has, in its order, and nothing else', () => {
@@ -75,6 +81,82 @@ test('switching back from Russian shows English again', () => {
   assert.equal(t('Settings'), 'Settings');
   assert.equal(plural(2, '{count} seen post', '{count} seen posts'), '2 seen posts');
   assert.equal(plural(1, '{count} seen post', '{count} seen posts'), '1 seen post');
+});
+
+test('the Arabic catalog has every phrase the template has, in its order, and nothing else', () => {
+  assert.deepEqual(Object.keys(arabic), Object.keys(template));
+});
+
+// Arabic names the count in words for zero, one and two (منشور واحد, منشوران), so those forms may
+// leave {count} out. Every other word in braces stays, and no form adds one of its own.
+const ARABIC_FORMS = ['few', 'many', 'one', 'other', 'two', 'zero'];
+const WORDED = new Set(['zero', 'one', 'two']);
+// Bidi controls are invisible and reorder the text around them, so a catalog never carries one.
+const bidiControl = (text) => [...text].some((letter) => {
+  const code = letter.codePointAt(0);
+  return code === 0x200e || code === 0x200f || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+});
+
+test('every Arabic phrase keeps its English placeholders, and a plural phrase has all six Arabic forms', () => {
+  for (const [key, source] of Object.entries(template)) {
+    const shown = arabic[key];
+    if (typeof source === 'string') {
+      assert.equal(typeof shown, 'string', key);
+      assert.ok(shown.trim(), key);
+      assert.deepEqual(words(shown), words(key), key);
+      assert.ok(!bidiControl(shown), key);
+      continue;
+    }
+    assert.deepEqual(Object.keys(shown).sort(), ARABIC_FORMS, key);
+    for (const [form, text] of Object.entries(shown)) {
+      assert.equal(typeof text, 'string', `${key} ${form}`);
+      assert.ok(text.trim() && !bidiControl(text), `${key} ${form}`);
+      const wanted = words(form === 'one' ? source.one : source.other);
+      const kept = WORDED.has(form) ? wanted.filter((name) => name !== 'count' || words(text).includes('count')) : wanted;
+      assert.deepEqual(words(text), kept, `${key} ${form}`);
+    }
+  }
+});
+
+test('every Arabic phrase is written in Arabic, apart from names, sizes and a phrase made only of its fill-ins', () => {
+  const left = Object.entries(arabic).filter(([, shown]) => typeof shown === 'string' && !/[ء-ي]/.test(shown)).map(([key]) => key);
+  assert.deepEqual(left.filter((key) => !/^\d+ px$/.test(key)), ['Catppuccin', 'Marketplace', 'Nord', '{reason}: {count}']);
+});
+
+test('with Arabic chosen, the panel reads right to left and a phrase shows in Arabic with its words filled in', () => {
+  assert.equal(setLanguage('ar'), true);
+  assert.deepEqual([language().lang, language().dir], ['ar', 'rtl']);
+  assert.equal(t('Settings'), 'الإعدادات');
+  assert.equal(t('Enter a number from {min} to {max}.', { min: 1, max: 10 }), 'أدخل رقمًا من 1 إلى 10.');
+  assert.equal(t('Hide posts by {name}', { name: 'سارة' }), 'إخفاء منشورات سارة');
+  assert.equal(t('A phrase no catalog has'), 'A phrase no catalog has', 'a phrase missing from the catalog shows in English');
+  assert.equal(english('Saved {name}', { name: 'photo.jpg' }), 'Saved photo.jpg', 'search keeps the English');
+  assert.equal(setLanguage('en'), true);
+  assert.equal(t('Settings'), 'Settings');
+});
+
+test('Arabic picks zero, one, two, few, many or other by the count, and other for a fraction', () => {
+  setLanguage('ar');
+  const seen = (count) => plural(count, '{count} seen post', '{count} seen posts');
+  assert.deepEqual([0, 1, 2, 3, 10, 11, 99, 100, 101, 102, 103, 111].map(seen), [
+    'لا توجد منشورات شاهدتها',
+    'منشور واحد شاهدته',
+    'منشوران شاهدتهما',
+    '3 منشورات شاهدتها',
+    '10 منشورات شاهدتها',
+    '11 منشورًا شاهدتها',
+    '99 منشورًا شاهدتها',
+    '100 منشور شاهدتها',
+    '101 منشور شاهدتها',
+    '102 منشور شاهدتها',
+    '103 منشورات شاهدتها',
+    '111 منشورًا شاهدتها',
+  ]);
+  assert.equal(seen(1.5), '1.5 منشور شاهدتها');
+  assert.equal(plural(2, 'Changed {count} setting.', 'Changed {count} settings.'), 'تم تغيير إعدادين.');
+  assert.equal(plural(3, 'Changed {count} setting.', 'Changed {count} settings.'), 'تم تغيير 3 إعدادات.');
+  assert.equal(plural(3, 'Archived {done} of {count} chat.', 'Archived {done} of {count} chats.', { done: 2 }), 'تمت أرشفة 2 من 3 دردشات.');
+  assert.equal(plural(2, '{count} thing', '{count} things'), '2 things', 'a plural phrase the catalog lacks stays English');
 });
 
 test('a translation picks its plural form by that language\'s own count rules', () => {
