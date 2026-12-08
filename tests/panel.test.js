@@ -134,6 +134,21 @@ test('Overview says what was hidden on the page, keeps up while open, and Show t
   assert.ok(showThem());
 });
 
+test("Overview's list of reasons is joined the way the language joins a list (#6)", async (t2) => {
+  t2.after(() => setLanguage('en'));
+  const { win, shadow, panel, hider } = setup({ notesShown: () => false });
+  const feed = win.document.querySelector('.feed');
+  feed.innerHTML = [1, 2].map((n) => `<div aria-posinset="${n}"><div>Post ${n}</div></div>`).join('');
+  setLanguage('ar');
+  hider.hide(feed.children[0], 'Filter', 'cats');
+  hider.hide(feed.children[1], 'Sponsored');
+  panel.open('overview');
+  await tick();
+  const reasons = shadow.querySelector('[data-key="overview-hidden"] .desc').textContent;
+  assert.ok(reasons.includes(String.fromCharCode(0x060C) + ' '), `an Arabic comma: ${reasons}`);
+  assert.ok(!reasons.includes(', '), `no English comma: ${reasons}`);
+});
+
 test('with only posts taken out of the data, Overview leads with that count', async () => {
   const { shadow, panel, diagnostics } = setup();
   const lines = () => [...shadow.querySelectorAll('[data-key="overview-hidden"] :is(.title, .desc)')].map((line) => line.textContent);

@@ -445,7 +445,7 @@ export function createPages(panel, panelActions) {
     return h('div', { class: 'card hidden-count', tabindex: '-1', dataset: { key: 'overview-hidden' } },
       // With nothing hidden on the page, the drops are the whole story, so they make the title.
       h('div', { class: 'title', text: total ? t('Hidden on this page: {count}', { count: total }) : dropped ? t('Removed before they showed: {count}', { count: dropped }) : t('Nothing hidden on this page yet') }),
-      counts.length ? h('div', { class: 'desc', text: counts.slice(0, TOP_REASONS).map(([reason, count]) => t('{reason}: {count}', { reason: reasonWords(reason), count })).join(', ') }) : null,
+      counts.length ? h('div', { class: 'desc', text: counts.slice(0, TOP_REASONS).map(([reason, count]) => t('{reason}: {count}', { reason: reasonWords(reason), count })).join(t(', ')) }) : null,
       total && dropped ? h('div', { class: 'desc', text: t('Removed before they showed: {count}', { count: dropped }) }) : null,
       showing ? h('div', { class: 'actions' },
         h('button', { class: 'button', type: 'button', text: t('Show them'), dataset: { key: 'overview-hidden:show' }, onclick: showHidden })) : null);
@@ -633,7 +633,7 @@ export function createPages(panel, panelActions) {
       found.speed ? t('a kept video speed') : null,
       found.volume ? t('a kept volume') : null,
     ].filter(Boolean);
-    const list = parts.length > 1 ? t('{list} and {last}', { list: parts.slice(0, -1).join(', '), last: parts.at(-1) }) : parts[0];
+    const list = parts.length > 1 ? t('{list} and {last}', { list: parts.slice(0, -1).join(t(', ')), last: parts.at(-1) }) : parts[0];
     return h('div', { class: 'card', dataset: { key: 'legacy-activity' } },
       h('div', { class: 'title', text: t('Activity from before accounts were kept apart') }),
       h('div', { class: 'desc', text: activity.perAccount

@@ -118,9 +118,10 @@ test('every Arabic phrase keeps its English placeholders, and a plural phrase ha
   }
 });
 
-test('every Arabic phrase is written in Arabic, apart from names, sizes and a phrase made only of its fill-ins', () => {
+test('every Arabic phrase is written in Arabic, apart from names, sizes, the list comma and a phrase made only of its fill-ins', () => {
   const left = Object.entries(arabic).filter(([, shown]) => typeof shown === 'string' && !/[ء-ي]/.test(shown)).map(([key]) => key);
-  assert.deepEqual(left.filter((key) => !/^\d+ px$/.test(key)), ['Catppuccin', 'Marketplace', 'Nord', '{reason}: {count}']);
+  assert.deepEqual(left.filter((key) => !/^\d+ px$/.test(key)), [', ', 'Catppuccin', 'Marketplace', 'Nord', '{reason}: {count}']);
+  assert.equal(arabic[', '], `${String.fromCharCode(0x060C)} `, "a list is joined with Arabic's own comma");
 });
 
 test('with Arabic chosen, the panel reads right to left and a phrase shows in Arabic with its words filled in', () => {
