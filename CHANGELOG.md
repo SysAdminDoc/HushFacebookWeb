@@ -6,6 +6,7 @@
 * Default comment order set to All comments picks Newest on posts that don't offer All comments anymore, and a note says so the first time. Newest shows every comment too, just newest first. Before this, those posts stayed on Most relevant without a word.
 * Show every reply also opens the "View hidden comments" fold Facebook puts at the bottom of some posts, once per post.
 * Filter Marketplace listings has a new Hide listings older than choice: 1, 7 or 30 days. It goes by when each listing was posted, in search results, the home feed and Today's picks. It starts off.
+* Scrolling Home is lighter. Hide sponsored posts' check on the page used to read the same element's style hundreds of times per post, and now reads it once. In a profile of Home, the script's stretches over 50 ms went from five to one.
 * In the Chrome extension, a setting that didn't save no longer overwrites a newer one you changed in another tab, and Retry only says it worked when the save really went through.
 * **Tooling:** eslint 10.16.0, globals 17.15.0 and Playwright 1.65.2.
 
