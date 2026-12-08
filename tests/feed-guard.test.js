@@ -14,6 +14,7 @@ import hideSuggestedPosts from '../src/features/feed/hide-suggested-posts.js';
 import hidePeopleYouMayKnow from '../src/features/feed/hide-people-you-may-know.js';
 import hideAiPosts from '../src/features/feed/hide-ai-posts.js';
 import hideOldPosts, { storyTime } from '../src/features/feed/hide-old-posts.js';
+import { categoryHash } from '../src/features/feed/feed-category.js';
 import hidePromotions from '../src/features/meta/hide-promotions.js';
 
 const GUARDED = [hideSponsoredPosts, hidePeopleYouMayKnow, hideAiPosts, hidePromotions];
@@ -303,6 +304,56 @@ test('stories a switch reading the answer after the row takes come off the count
   ];
   assert.equal(kept(quiet.run(answerOf(mixed))).filter((id) => id !== null).length, 8);
   assert.deepEqual(quiet.toasts, []);
+});
+
+// An ad the way Home sent them on 2026-12-08: Facebook's hashed SPONSORED category and the
+// Sponsored label, with the ad's data under pso_tad_rens unless data is false.
+const labelOn = (edge) => {
+  edge.node.sponsored_label = { __typename: 'CometStorySponsoredLabelStrategy' };
+  return edge;
+};
+const homeAd = (line, n, data = true) => {
+  const edge = labelOn(firstStory(line));
+  edge.cursor = `ad${n}`;
+  edge.node.post_id = `9000${n}`;
+  edge.cat_sensitive = { enc: categoryHash(edge.node.post_id, 'SPONSORED'), cat: null };
+  if (data) edge.node.pso_tad_rens = { __typename: 'SposnoredDaat', ad_id: `${n}` };
+  return edge;
+};
+
+test('with every other switch on, a Home whose stories left are nearly all ads keeps dropping them, ads without ad data included', async () => {
+  // Live 2026-12-08 with every switch on, the switches left 12 of Home's stories and 11 were ads.
+  // The label and category rows paused at 11 of 12 while pso_tad_rens didn't, so a few of those
+  // ads carried no ad data, and the next one like them got through to the page check.
+  const organic = await organicLine();
+  const posted = storyTime(parseLine(organic).data.node);
+  const switches = startSwitches({ also: [hideOldPosts], option: threeDays, now: () => posted + 3600 });
+  const edges = [
+    ...Array.from({ length: 11 }, (_, n) => homeAd(organic, n, n < 7)),
+    { ...firstStory(organic), cursor: 'p0' },
+    ...Array.from({ length: 28 }, (_, n) => ({ ...firstStory(withField(organic, n, aged)), cursor: `x${n}` })),
+  ];
+  const out = kept(switches.run(answerOf(edges)));
+  assert.equal(out.slice(0, 11).every((id) => id === null), true, 'the ads go');
+  assert.notEqual(out[11], null, 'the ordinary story stays');
+  assert.equal(out.slice(12).every((id) => id === null), true, 'Hide old posts takes the other 28');
+  assert.deepEqual(switches.warnings.filter((message) => message.includes('paused')), []);
+  assert.deepEqual(switches.toasts, []);
+  assert.deepEqual(kept(switches.run(answerOf([homeAd(organic, 11, false)]))), [null], 'the next ad without ad data goes too');
+});
+
+test('a Sponsored label Facebook puts on ordinary stories still pauses the label row, and ads carrying their data keep going', async () => {
+  const organic = await organicLine();
+  const switches = startSwitches();
+  const edges = [
+    ...Array.from({ length: GUARD_MIN }, (_, n) => ({ ...labelOn(firstStory(organic)), cursor: `l${n}` })),
+    homeAd(organic, 0),
+    homeAd(organic, 1),
+  ];
+  const out = kept(switches.run(answerOf(edges)));
+  assert.equal(out.slice(0, GUARD_MIN).every((id) => id !== null), true, 'the ordinary stories stay');
+  assert.deepEqual(out.slice(GUARD_MIN), [null, null], 'the ads still go by their data');
+  assert.deepEqual(switches.warnings.filter((message) => message.includes('paused')), ["Data row sponsored label of Hide sponsored posts matched 14 of 14 posts on this page, so it's paused here"]);
 });
 
 // A page the switches can hide drawn posts on, so they keep the drawn stories' nodes.

@@ -247,6 +247,10 @@ const storyOf = (edge, node) => (isObject(node) && node.__typename === 'Story'
   ? node
   : edge.rendering_strategy?.view_model?.click_model?.story ?? edge.rendering_strategy?.view_model?.story ?? null);
 
+// mark names which of Facebook's separate marks of an ad a feed row reads: the ad's data (under
+// whatever field name it has this week), the Sponsored label, or the feed category. A story two
+// of them agree on is an ad, so the runaway guard leaves it out of every row's misfire count
+// (createFeedGuard).
 export const AD_MARKERS = [
   {
     id: 'category',
@@ -254,6 +258,7 @@ export const AD_MARKERS = [
     surface: 'news feed (older shape)',
     seen: 'not yet',
     text: ['"SPONSORED"'],
+    mark: 'category',
     match: (edge) => edge.category === 'SPONSORED',
     action: 'drop-node',
   },
@@ -263,6 +268,7 @@ export const AD_MARKERS = [
     surface: 'news feed',
     seen: '2026-10-10: on every feed edge, cat null on organic stories',
     text: ['"SPONSORED"'],
+    mark: 'category',
     match: (edge) => isObject(edge.cat_sensitive) && edge.cat_sensitive.cat === 'SPONSORED',
     action: 'drop-node',
   },
@@ -273,6 +279,7 @@ export const AD_MARKERS = [
     seen: "not yet on a feed story. 2026-11-03: Home's document carries a sponsored_data object only as an ad link's click tracking ({client_token}), never on a node. 2026-11-14: on every ad between reels, which reel_ad takes",
     text: ['"sponsored_data":{'],
     except: REELS,
+    mark: 'ad data',
     match: (edge, node) => isRecord(node) && node.sponsored_data != null,
     action: 'drop-node',
   },
@@ -283,6 +290,7 @@ export const AD_MARKERS = [
     seen: '2026-10-10: null on every organic feed story, set inside a search ad',
     text: ['"th_dat_spo":{'],
     except: REELS,
+    mark: 'ad data',
     match: (edge, node) => isRecord(node) && node.th_dat_spo != null,
     action: 'drop-node',
   },
@@ -293,6 +301,7 @@ export const AD_MARKERS = [
     seen: '2026-12-08: set on all 10 ads in 105 Home edges ({__typename: SposnoredDaat, ad_id, client_token, ...}) and null on every other story; th_dat_spo and qrz_ctx_seg were not sent',
     text: ['"pso_tad_rens":{'],
     except: REELS,
+    mark: 'ad data',
     match: (edge, node) => isRecord(node) && node.pso_tad_rens != null,
     action: 'drop-node',
   },
@@ -304,6 +313,7 @@ export const AD_MARKERS = [
     seen: '2026-12-08: the value of pso_tad_rens on every Home ad, and of sponsored_data on every ad between reels',
     text: AD_DATA_TEXT,
     except: REELS,
+    mark: 'ad data',
     match: (edge, node) => hasAdData(node),
     action: 'drop-node',
   },
@@ -313,6 +323,7 @@ export const AD_MARKERS = [
     surface: 'news feed',
     seen: '2026-10-10: the "Ad" label section of a search ad',
     text: [`"${LABEL_TYPENAME}"`],
+    mark: 'label',
     // Only on real edges (with a cursor): a wrapper holding an ad deep inside isn't an ad.
     match: (edge, node) => isRecord(node) && 'cursor' in edge && hasSponsoredLabel(node),
     action: 'drop-node',
@@ -324,6 +335,7 @@ export const AD_MARKERS = [
     surface: "news feed (Facebook's category for the edge)",
     seen: '2026-10-22: 41 hashed SPONSORED stories and 2 plain ones in 250 Home answers, every one caught by th_dat_spo or cat_sensitive as well',
     text: [HASHED, '"SPONSORED"'],
+    mark: 'category',
     match: (edge, node) => isObject(node) && feedCategory(edge) === 'SPONSORED',
     action: 'drop-node',
   },
@@ -628,8 +640,14 @@ function feedPage(route, reset) {
 // and stay under the share. A switch the guard leaves out says which stories it takes
 // (alsoTakes), so those come off even before it reads the answer or when the page hides one.
 // see(found, own, stage) takes one switch's matches in one answer, [edge, ids of the rows that
-// matched it], and returns [id, { dropped, checked }] for each of own, that switch's rows, that
-// stands down because of them. Only the answer's own stories count, never one nested in a story.
+// matched it, sure], and returns [id, { dropped, checked }] for each of own, that switch's rows,
+// that stands down because of them. Only the answer's own stories count, never one nested in a
+// story. sure says rows reading two separate marks of an ad matched it (AD_MARKERS' mark): such
+// a story is in a row's dropped but never puts it past the share. A field Facebook moves onto
+// ordinary stories matches them alone, while with every other switch on, a Home whose stories
+// are nearly all ads stays an ad-heavy page, not a misfire (live 2026-12-08: 11 of the 12 stories
+// left were ads, and the label and category rows paused while the ad data rows, which a few of
+// those ads didn't carry, stayed under the share).
 // Counts and stand-downs come undone with the answer when a rule fails on it (stage.undo), so a
 // pause always reaches the page with its notice. A switch that reads the answer later (Hide old
 // posts, a filter) can still take some of its stories, so once every rule has read it,
@@ -654,20 +672,26 @@ export function createFeedGuard({ route, share = GUARD_SHARE, min = GUARD_MIN, k
     for (const takes of others) for (const edge of takes(showing)) away.add(edge);
     return away.size;
   };
+  // Every story each row matched, and the ones it matched with no second mark (see's sure).
   const hits = new Map();
+  const alone = new Map();
   const down = new Map();
   const turn = feedPage(route, () => {
     checked = 0;
     hits.clear();
+    alone.clear();
     down.clear();
   });
+  const add = (counts, id, stage) => {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    stage?.undo(() => counts.set(id, counts.get(id) - 1));
+  };
   const standDown = (own, counted, stage) => {
     const fresh = [];
     if (counted < min) return fresh;
     for (const id of new Set(own)) {
-      const dropped = hits.get(id) ?? 0;
-      if (dropped <= counted * share || down.has(id) || kept(id)) continue;
-      const counts = { dropped, checked: counted };
+      if ((alone.get(id) ?? 0) <= counted * share || down.has(id) || kept(id)) continue;
+      const counts = { dropped: hits.get(id) ?? 0, checked: counted };
       down.set(id, counts);
       stage?.undo(() => down.delete(id));
       fresh.push([id, counts]);
@@ -702,12 +726,12 @@ export function createFeedGuard({ route, share = GUARD_SHARE, min = GUARD_MIN, k
     see(found, own, stage) {
       turn();
       const stories = [];
-      for (const [edge, ids] of found) {
+      for (const [edge, ids, sure] of found) {
         if (!current?.has(edge) || !ids.length) continue;
         stories.push([edge, ids]);
         for (const id of ids) {
-          hits.set(id, (hits.get(id) ?? 0) + 1);
-          stage?.undo(() => hits.set(id, hits.get(id) - 1));
+          add(hits, id, stage);
+          if (!sure) add(alone, id, stage);
         }
       }
       const mine = new Set(stories.filter(([, ids]) => ids.some((id) => !down.has(id))).map(([edge]) => edge));
@@ -842,7 +866,11 @@ export function adRule(feature, enabled, onPrune, { route, diagnostics, reason, 
         // A story an earlier switch left for the page to hide isn't this row's to count, as when
         // that switch takes it out of the data and the row never sees it. Its own keep comes after.
         const open = found.filter((value) => !onPage.has(value));
-        fresh = guard.see(open.map((value) => [value, dropping.filter((row) => rowMatches(row, value)).map((row) => row.id)]), dropping.map((row) => row.id), stage);
+        fresh = guard.see(open.map((value) => {
+          const matching = dropping.filter((row) => rowMatches(row, value));
+          const marks = new Set(matching.map((row) => row.mark).filter(Boolean));
+          return [value, matching.map((row) => row.id), marks.size > 1];
+        }), dropping.map((row) => row.id), stage);
         return guard.paused();
       } : undefined;
       const fired = pruneAds(doc, active, report, keep, aside);
