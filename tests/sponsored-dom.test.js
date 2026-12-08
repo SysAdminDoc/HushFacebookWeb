@@ -96,6 +96,30 @@ test('isHidden looks up to the boundary and no further', () => {
   assert.equal(isHidden(leaf), true);
 });
 
+test("one read of a post asks each element's style a couple of times at most, however deep its header nests", () => {
+  // Live headers nest each leaf twenty-odd levels into the post, and reading them leaf by leaf
+  // read every shared ancestor's style again for each one: 50 to 56 ms of a run on Home
+  // (profiled 2026-12-08). isScrambled reads an element's style once more of its own.
+  const depth = 20;
+  const words = Array.from({ length: 30 }, (_, i) => `<span>w${i}</span>`).join(' ');
+  const byline = '<div>'.repeat(depth) + `<span>${words}</span>` + '</div>'.repeat(depth);
+  const win = page(post({ byline }));
+  const real = win.getComputedStyle.bind(win);
+  const asked = new Map();
+  win.getComputedStyle = (element, pseudo) => {
+    asked.set(element, (asked.get(element) ?? 0) + 1);
+    return real(element, pseudo);
+  };
+  assert.equal(read(win), null);
+  assert.ok(asked.size > depth, `read ${asked.size} elements`);
+  assert.ok(Math.max(...asked.values()) <= 2, `most reads of one element: ${Math.max(...asked.values())}`);
+  // The same answers as without the memo.
+  const hiddenWin = page(post({ byline: '<div style="opacity:0">' + byline + '</div>' }));
+  assert.equal(read(hiddenWin), null);
+  const label = page(post({ byline: '<div>'.repeat(depth) + '<span>Sponsored</span>' + '</div>'.repeat(depth) }));
+  assert.equal(read(label)?.label, 'Sponsored');
+});
+
 test('labelledby: a live target that reads as a label', () => {
   const win = page(post({ byline: '<span aria-labelledby="lbl1"></span>' }));
   win.document.body.insertAdjacentHTML('beforeend', '<span id="lbl1">Sponsored</span>');

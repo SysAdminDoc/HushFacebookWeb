@@ -100,13 +100,13 @@ function headerTest(post) {
 const styleOf = (element) => element.ownerDocument.defaultView.getComputedStyle(element);
 
 // One glyph per leaf span, with where it's drawn and its flex order.
-export function glyphRecords(container, { layout, accept = null }) {
+export function glyphRecords(container, { layout, accept = null, memo = new Map() }) {
   const box = layout ? container.getBoundingClientRect() : null;
   const records = [];
   for (const leaf of [...container.querySelectorAll('span, div')].slice(0, 180)) {
     if (leaf.children.length) continue;
     const text = ownText(leaf);
-    if (!text || text.length > 3 || isHidden(leaf, container) || (accept && !accept(leaf))) continue;
+    if (!text || text.length > 3 || isHidden(leaf, container, memo) || (accept && !accept(leaf))) continue;
     const style = styleOf(leaf);
     if (style.position === 'absolute' || style.position === 'fixed') continue;
     const order = Number.parseFloat(style.order);
@@ -155,9 +155,9 @@ function isScrambled(element) {
     || [...element.children].some((child) => /(?:^|;)\s*order\s*:/i.test(child.getAttribute('style') ?? ''));
 }
 
-function decodeGlyphs(container, layout) {
+function decodeGlyphs(container, layout, memo) {
   const accept = (leaf) => !leaf.closest(NOT_A_LABEL);
-  return glyphStrings(glyphRecords(container, { layout, accept })).map(adLabel).find(Boolean) ?? null;
+  return glyphStrings(glyphRecords(container, { layout, accept, memo })).map(adLabel).find(Boolean) ?? null;
 }
 
 // The header's <use href="#a"> can point at <svg id="a"><use href="#b"></svg>, then the next
@@ -231,7 +231,9 @@ export function readAdSignals(post, { labelCache } = {}) {
   const doc = post.ownerDocument;
   const layout = hasBox(post.getBoundingClientRect());
   const inHeader = headerTest(post);
-  const visible = (element) => !isHidden(element, post) && (!layout || hasBox(element.getBoundingClientRect()));
+  // Every element's own hidden or shown, read once for the whole pass (see isHidden).
+  const memo = new Map();
+  const visible = (element) => !isHidden(element, post, memo) && (!layout || hasBox(element.getBoundingClientRect()));
   const cta = [...post.querySelectorAll(CTA)].find((element) => ownerOf(element) === post) ?? null;
   const groupOrigin = [...post.querySelectorAll('a[href]')].some((a) => inHeader(a) && isGroupLink(a.getAttribute('href')));
   const corroborated = Boolean(cta) && !groupOrigin;
@@ -244,7 +246,7 @@ export function readAdSignals(post, { labelCache } = {}) {
     if (!inHeader(element) || within(element, post, NOT_A_LABEL) || !visible(element)) continue;
     // A long block can't be a label, and reading its visible text costs a walk.
     if (element.textContent.length > MAX_SOURCE) continue;
-    const values = [ownText(element), element.children.length ? visibleText(element, headerText) : element.textContent];
+    const values = [ownText(element), element.children.length ? visibleText(element, headerText, memo) : element.textContent];
     for (const value of values) {
       const text = normalizeText(value);
       if (text && text.length <= MAX_LABEL && adLabel(text)) return found('header label', adLabel(text));
@@ -257,7 +259,7 @@ export function readAdSignals(post, { labelCache } = {}) {
       const target = id && doc.getElementById(id);
       if (namesSomeone(target)) continue;
       const label = target
-        ? readsAsLabel(target) ?? (isScrambled(target) ? decodeGlyphs(target, layout) : null)
+        ? readsAsLabel(target) ?? (isScrambled(target) ? decodeGlyphs(target, layout, memo) : null)
         : adLabel(labelCache?.get(id));
       if (label) return found('labelledby', label);
     }
@@ -272,8 +274,8 @@ export function readAdSignals(post, { labelCache } = {}) {
   }
 
   for (const element of [...post.querySelectorAll('span, div')].slice(0, 260)) {
-    if (!inHeader(element) || within(element, post, NOT_A_LABEL) || !isScrambled(element) || isHidden(element, post)) continue;
-    const label = decodeGlyphs(element, layout);
+    if (!inHeader(element) || within(element, post, NOT_A_LABEL) || !isScrambled(element) || isHidden(element, post, memo)) continue;
+    const label = decodeGlyphs(element, layout, memo);
     if (label) return found('glyph order', label);
   }
 

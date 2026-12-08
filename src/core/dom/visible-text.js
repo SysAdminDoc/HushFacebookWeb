@@ -23,18 +23,31 @@ export function normalizeText(value) {
 
 const viewOf = (element) => element.ownerDocument?.defaultView ?? globalThis;
 
-// Whether element, or anything between it and boundary (inclusive), hides its content.
-export function isHidden(element, boundary = null) {
+// Whether this one element hides what's inside it, whatever its ancestors do.
+function hidesItself(view, element) {
+  if (element.hidden || element.getAttribute?.('aria-hidden') === 'true') return true;
+  const style = view.getComputedStyle?.(element);
+  if (!style) return false;
+  if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return true;
+  if (Number.parseFloat(style.opacity || '1') <= 0.01) return true;
+  return Boolean(style.fontSize && Number.parseFloat(style.fontSize) <= 0);
+}
+
+// Whether element, or anything between it and boundary (inclusive), hides its content. memo, a
+// Map shared by the calls of one synchronous pass, keeps each element's own answer, so ancestors
+// the calls share are read once: reading a post's header leaf by leaf read the same twenty-odd
+// ancestors' styles for every leaf, 50 to 56 ms of a run on Home (profiled 2026-12-08). Only
+// share one while nothing can change the page.
+export function isHidden(element, boundary = null, memo = null) {
   const view = viewOf(element);
   const stop = boundary?.parentElement ?? null;
   for (let current = element; current && current !== stop; current = current.parentElement) {
-    if (current.hidden || current.getAttribute?.('aria-hidden') === 'true') return true;
-    const style = view.getComputedStyle?.(current);
-    if (style) {
-      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return true;
-      if (Number.parseFloat(style.opacity || '1') <= 0.01) return true;
-      if (style.fontSize && Number.parseFloat(style.fontSize) <= 0) return true;
+    let hides = memo?.get(current);
+    if (hides === undefined) {
+      hides = hidesItself(view, current);
+      memo?.set(current, hides);
     }
+    if (hides) return true;
     if (current === boundary) break;
   }
   return false;
@@ -46,14 +59,14 @@ export function hasBox(rect) {
 
 // The text drawn inside element: innerText would still include children that are
 // aria-hidden, transparent or zero-size, which is where Facebook puts its decoys. accept,
-// when given, also has to pass for the element holding each piece of text.
-export function visibleText(element, accept = null) {
+// when given, also has to pass for the element holding each piece of text. memo as isHidden's.
+export function visibleText(element, accept = null, memo = new Map()) {
   const walker = element.ownerDocument.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
   const hidden = new Map();
   let text = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
-    if (!hidden.has(parent)) hidden.set(parent, isHidden(parent, element) || (accept !== null && !accept(parent)));
+    if (!hidden.has(parent)) hidden.set(parent, isHidden(parent, element, memo) || (accept !== null && !accept(parent)));
     if (!hidden.get(parent)) text += node.nodeValue;
   }
   return text;
