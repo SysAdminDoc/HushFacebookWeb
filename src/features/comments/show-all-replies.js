@@ -16,6 +16,11 @@
 // over the feed. A reply button is found by the curved arrow Facebook draws in front of its
 // words, which is the same in every language (live 2026-10-11: div[role=button] outside the
 // comment, holding a span with that svg and a span of text), or by its English words.
+//
+// Facebook also folds comments it ranks low behind "View hidden comments" (seen live
+// 2026-12-08 on posts that offer no All comments): the same kind of button, with a crossed-out
+// eye in front of its words. That fold is opened once per post, since it isn't known whether a
+// second click folds it back up.
 
 import { normalizeText } from '../../core/dom/visible-text.js';
 import { whenBodyReady } from '../../core/env.js';
@@ -24,6 +29,9 @@ import { dialogOpen } from './post-dialog.js';
 export const REPLY_BUTTON = /^(?:view (?:all )?[\d.,]+k? (?:more )?repl(?:y|ies)|view more repl(?:y|ies)|[\d.,]+k? repl(?:y|ies))$/i;
 // The start of the reply arrow's svg path.
 export const REPLY_ICON = 'M6.94 10.354';
+export const HIDDEN_BUTTON = /^view (?:[\d.,]+k? )?hidden (?:comments?|repl(?:y|ies))$/i;
+// The start of the crossed-out eye's svg path.
+export const HIDDEN_ICON = 'M2.28 1.22a.75.75 0 0 0-1.06 1.06l12.5 12.5';
 const PER_ROUND = 3;
 const PER_BUTTON = 5;
 const RETRY_ROUNDS = 3;
@@ -31,10 +39,16 @@ const RETRY_ROUNDS = 3;
 // in a language's own digits (Persian, Arabic, Bengali), so any digit counts.
 const morePages = (text) => !/\p{Nd}/u.test(text);
 
+// A button with words, outside any comment, drawn with the icon.
+const drawnWith = (button, text, icon) => Boolean(text) && !button.closest('[role="article"]')
+  && Boolean(button.querySelector('svg path')?.getAttribute('d')?.startsWith(icon));
+
 export function isReplyButton(button, text) {
-  if (REPLY_BUTTON.test(text)) return true;
-  if (!text || button.closest('[role="article"]')) return false;
-  return Boolean(button.querySelector('svg path')?.getAttribute('d')?.startsWith(REPLY_ICON));
+  return REPLY_BUTTON.test(text) || drawnWith(button, text, REPLY_ICON);
+}
+
+export function isHiddenFold(button, text) {
+  return HIDDEN_BUTTON.test(text) || drawnWith(button, text, HIDDEN_ICON);
 }
 
 export function createReplyExpander({ doc, win = globalThis, inPage, enabled, onClick, idleLimit = 5, delay = 800, maxClicks = 300 }) {
@@ -53,10 +67,10 @@ export function createReplyExpander({ doc, win = globalThis, inPage, enabled, on
   const record = (button) => clicked.get(button)?.get(address());
   const note = (button) => under(clicked, button).set(address(), { text: normalizeText(button.textContent), times: (record(button)?.times ?? 0) + 1, round: rounds });
 
-  function ready(button, text) {
+  function ready(button, text, once = false) {
     const before = record(button);
     if (!before) return true;
-    if (before.times >= PER_BUTTON) return false;
+    if (once || before.times >= PER_BUTTON) return false;
     return before.text !== text || (morePages(text) && rounds - before.round >= RETRY_ROUNDS);
   }
 
@@ -71,7 +85,7 @@ export function createReplyExpander({ doc, win = globalThis, inPage, enabled, on
       for (const button of scope.querySelectorAll('[role="button"]')) {
         if (found.has(button)) continue;
         const text = normalizeText(button.textContent);
-        if (isReplyButton(button, text) && ready(button, text)) found.set(button, scope);
+        if (isReplyButton(button, text) ? ready(button, text) : isHiddenFold(button, text) && ready(button, text, true)) found.set(button, scope);
       }
     }
     return [...found];
@@ -126,7 +140,7 @@ export default {
   section: 'comments',
   android: 'Comment sheet options',
   title: 'Show every reply',
-  description: "Opens every folded reply under comments, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
+  description: "Opens every folded reply under comments, and the hidden comments Facebook folds away, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
   default: false,
 
   setup({ doc, win, router, diagnostics, enabled }) {

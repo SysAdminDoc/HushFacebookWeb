@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.0.63 (2026-12-08, unreleased)
+
+* Hide sponsored posts knows the new name Facebook gave the field that marks ads on Home this week. It also goes by the ad's own data now, which kept its shape through the rename, so the next rename has a harder time slipping ads through. The check that spots Facebook's ad blocker bait knows the new names too.
+* Default comment order set to All comments picks Newest on posts that don't offer All comments anymore, and a note says so the first time. Newest shows every comment too, just newest first. Before this, those posts stayed on Most relevant without a word.
+* Show every reply also opens the "View hidden comments" fold Facebook puts at the bottom of some posts, once per post.
+
 ## v0.0.62 (2026-12-05)
 
 This release carries every change since 0.0.53, so 0.0.54 through 0.0.62. Most of it comes from #21, which asked for Select all chats (now with Archive), Download beside Share, Export lists, more Hide counts choices, Follow and Join buttons on profiles and Plainer pages. Pin tabs brings back the top bar tabs you pick (#18), Hide old posts is new under Your filters (#20), and encrypted chats stay looking unread too (#5). In Chrome, saves now fetch their files outside Facebook's page, so Chrome asks for one new permission, access to fbcdn.net. And when a feed switch suddenly matches most of a page, it steps aside and tells you, where before the feed just went empty.

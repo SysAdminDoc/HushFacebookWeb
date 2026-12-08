@@ -8,9 +8,14 @@
 // once, so changing the order by hand afterwards sticks. Waiting for the menu, the script
 // stops and clicks nothing more once the feature is switched off or paused, another order is
 // picked or the page moves on. A stopped attempt can start over later.
+//
+// Some posts offer only Most relevant and Newest (reports since about 2026-11-21, seen live
+// 2026-12-08). All comments then falls back to Newest, the other order that shows every
+// comment, found by its title only, and a toast says so once.
 
 import { normalizeText } from '../../core/dom/visible-text.js';
 import { whenBodyReady } from '../../core/env.js';
+import { t } from '../../core/i18n.js';
 import { createOrderTitles, DEFAULT_ORDER, ORDER_MARKERS, ORDERS } from './orders.js';
 import { dialogOpen } from './post-dialog.js';
 
@@ -19,8 +24,12 @@ const STEP = 100;
 const SCAN_DELAY = 300;
 // Attempts at one section that found no menu, or no order in it, before it's left alone.
 const TRIES = 2;
+// The order picked when the wanted one isn't in the menu.
+const FALLBACK = { all: 'newest' };
+const FALLBACK_TOLD_KEY = 'commentOrder.fallbackTold';
+const FALLBACK_NOTICE = "Some posts don't offer All comments, so those open in Newest, which also shows every comment.";
 
-export function createOrderDriver({ doc, win = globalThis, titles, wanted, pageKey, log, onDone, menuWait = MENU_WAIT }) {
+export function createOrderDriver({ doc, win = globalThis, titles, wanted, pageKey, log, onDone, onFallback, menuWait = MENU_WAIT }) {
   // A dialog is done for the address it showed, so one Facebook reuses for the next post or
   // photo gets that one put in order too.
   const dialogs = new WeakMap(); // dialog -> { address, done, failed }
@@ -74,9 +83,18 @@ export function createOrderDriver({ doc, win = globalThis, titles, wanted, pageK
       const menu = await menuAfter(before, current);
       if (menu === undefined) return null;
       const items = menu ? [...menu.querySelectorAll('[role="menuitem"]')] : [];
+      const titled = (wantedOrder) => items.find((entry) => normalizeText(entry.textContent).startsWith(titles.title(wantedOrder)));
       const title = titles.title(order);
-      const item = items.find((entry) => normalizeText(entry.textContent).startsWith(title))
-        ?? (items.length === ORDERS.length ? items[ORDERS.indexOf(order)] : null);
+      const item = titled(order) ?? (items.length === ORDERS.length ? items[ORDERS.indexOf(order)] : null);
+      const fallback = item ? null : ORDERS.find((other) => other.value === FALLBACK[order.value]);
+      const instead = fallback && titled(fallback);
+      if (instead) {
+        instead.click();
+        state.done = true;
+        onDone?.();
+        onFallback?.(order, fallback);
+        return true;
+      }
       if (!item) {
         state.failed++;
         // Closed again only while it's the menu this click opened and still open.
@@ -134,7 +152,7 @@ export default {
     },
   ],
 
-  setup({ doc, win, net, router, settings, diagnostics, enabled, option, log }) {
+  setup({ doc, win, net, router, settings, storage, diagnostics, enabled, option, log, toast }) {
     const titles = createOrderTitles();
     let changed = 0;
     // The titles in the page's language, read off Facebook's own JSON.parse. Nothing changes.
@@ -159,6 +177,12 @@ export default {
       onDone: () => {
         changed++;
         diagnostics?.changed();
+      },
+      // Told once, remembered across page loads.
+      onFallback: () => {
+        if (storage?.get(FALLBACK_TOLD_KEY, false) === true) return;
+        storage?.set(FALLBACK_TOLD_KEY, true);
+        toast?.(t(FALLBACK_NOTICE));
       },
     });
     diagnostics?.add('Comment sections put in your order', () => String(changed));
