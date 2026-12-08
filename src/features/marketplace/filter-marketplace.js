@@ -40,6 +40,10 @@
 // account (src/core/activity.js). A listing's opened state is read when Facebook's data for it
 // arrives, so the one you just opened is still there when you go back to the results, and goes
 // the next time they load.
+//
+// Every listing says when it was listed as listing.creation_time, in seconds (live 2026-12-08:
+// search stories, the streamed home feed's listing, Today's picks and store listings alike).
+// Older than goes by that. A listing without it stays.
 
 import { walk, SKIP } from '../../core/json-walk.js';
 import { filterCache, firstMatch } from '../../core/filters/engine.js';
@@ -68,7 +72,10 @@ export const MAX_OPENED = 1000;
 const ITEM_PAGE = /^\/marketplace\/item\/(\d{1,32})(?!\d)/;
 
 // How Diagnostics names each reason, in the order they're checked.
-export const REASONS = { shipped: 'ships to you', opened: 'opened before', price: 'outside the price range', places: 'outside your places', words: 'on the word list', people: 'seller on the people list' };
+export const REASONS = { shipped: 'ships to you', opened: 'opened before', age: 'older than you picked', price: 'outside the price range', places: 'outside your places', words: 'on the word list', people: 'seller on the people list' };
+// Older than's choices, in days. 0 hides nothing by age.
+export const AGE_DAYS = [0, 1, 7, 30];
+const DAY = 86400;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value) => (typeof value === 'string' ? value : '');
@@ -192,6 +199,7 @@ export function fromListing(listing) {
     price: number(listing.listing_price?.amount),
     shipped: ships(listing),
     place: placeOf(listing.location?.reverse_geocode),
+    created: number(listing.creation_time),
   };
 }
 
@@ -205,6 +213,7 @@ function fromGeneral(node) {
     price: amount === null ? null : amount / (WHOLE_UNITS.has(price.currency) ? 1 : 100),
     shipped: node.is_partner_listing === true || ships(node.listing),
     place: placeOf(node.entity?.location?.reverse_geocode ?? node.listing?.location?.reverse_geocode),
+    created: number(node.listing?.creation_time),
   };
 }
 
@@ -274,11 +283,13 @@ export function priceLimit(value) {
 }
 
 // The reason a listing goes, one of REASONS' keys, or null. filter holds shipped and opened
-// (booleans), min and max (numbers or null), places (compilePlaces' list, empty for anywhere),
-// and words, people and showPeople (compiled lists, or null when the lists are off).
+// (booleans), listedBefore (seconds, or null for any age), min and max (numbers or null), places
+// (compilePlaces' list, empty for anywhere), and words, people and showPeople (compiled lists, or
+// null when the lists are off).
 export function reasonFor(listing, filter) {
   if (filter.shipped && listing.shipped) return 'shipped';
   if (filter.opened && listing.opened) return 'opened';
+  if (filter.listedBefore != null && listing.created != null && listing.created < filter.listedBefore) return 'age';
   if (listing.price !== null && ((filter.min !== null && listing.price < filter.min) || (filter.max !== null && listing.price > filter.max))) return 'price';
   if (filter.places?.length && listing.place && !filter.places.some((place) => inPlace(place, listing.place))) return 'places';
   if (!filter.words || (listing.seller && matchingNames(filter.showPeople, [listing.seller]).length)) return null;
@@ -350,6 +361,10 @@ export default {
   options: [
     { key: 'shipped', type: 'toggle', label: 'Hide listings marked Ships to you and listings sold through a store', default: true },
     { key: 'opened', type: 'toggle', label: "Hide listings you've opened before", default: false },
+    {
+      key: 'age', type: 'select', label: 'Hide listings older than', default: 0,
+      choices: AGE_DAYS.map((n) => ({ value: n, label: n === 0 ? "Don't hide by age" : n === 1 ? '1 day' : `${n} days` })),
+    },
     { key: 'words', type: 'toggle', label: 'Hide listings whose title or seller is on your Hide posts by words lists', default: false },
     { key: 'minPrice', type: 'text', lines: 1, label: 'Lowest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
     { key: 'maxPrice', type: 'text', lines: 1, label: 'Highest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
@@ -358,7 +373,7 @@ export default {
 
   css: LISTING_CSS,
 
-  setup({ doc, net, router, settings, storage, diagnostics, enabled, option, toast, actions }) {
+  setup({ doc, net, router, settings, storage, diagnostics, enabled, option, toast, actions, now = Date.now }) {
     const words = filterCache();
     const names = new Map();
     const compiledNames = (key) => {
@@ -382,9 +397,11 @@ export default {
     const filter = () => {
       const [min, max] = limits();
       const lists = option('words') === true;
+      const days = AGE_DAYS.includes(option('age')) ? option('age') : 0;
       return {
         shipped: option('shipped') === true,
         opened: option('opened') === true,
+        listedBefore: days ? now() / 1000 - days * DAY : null,
         min,
         max,
         places: compiledPlaces(),
@@ -393,7 +410,7 @@ export default {
         showPeople: lists ? compiledNames('showPeople') : [],
       };
     };
-    const filtering = (current) => current.shipped || current.opened || Boolean(current.words) || current.min !== null || current.max !== null || current.places.length > 0;
+    const filtering = (current) => current.shipped || current.opened || current.listedBefore !== null || Boolean(current.words) || current.min !== null || current.max !== null || current.places.length > 0;
     const opened = () => {
       const all = storage?.get(OPENED_KEY, {});
       return all && typeof all === 'object' && !Array.isArray(all) ? all : {};

@@ -27,7 +27,7 @@ const tick = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The feature's rule with these settings (keys without the feature's prefix are other features').
 // With a page, doc and router are its document and router, and subscribe hears settings changes.
-function setup(values = {}, { doc, router, subscribe, storage } = {}) {
+function setup(values = {}, { doc, router, subscribe, storage, now } = {}) {
   const store = new Map(Object.entries(values));
   const settings = { get: (key) => store.get(key), subscribe };
   const option = (key) => store.get(`filterMarketplace.${key}`);
@@ -37,7 +37,7 @@ function setup(values = {}, { doc, router, subscribe, storage } = {}) {
   const toasts = [];
   feature.setup({
     doc, router, net: { transformResponses: (rule) => rules.push(rule) }, settings, storage, diagnostics, enabled: () => true, option,
-    toast: (message) => toasts.push(message), actions: { add: (label, run) => actions.set(label, run) },
+    toast: (message) => toasts.push(message), actions: { add: (label, run) => actions.set(label, run) }, now,
   });
   assert.equal(rules.length, 1);
   const row = (label) => diagnostics.rows().find((r) => r.label === label)?.value;
@@ -709,6 +709,89 @@ test('pages that lose every listing end the list after EMPTY_PAGES in a row, and
   for (let i = 1; i < EMPTY_PAGES; i++) searchOnce();
   for (const fn of listeners) fn();
   assert.equal(searchOnce(), true);
+});
+
+// Every listing shape carries listing.creation_time in seconds (live 2026-12-08: 24 of 24 search
+// stories, 29 of 29 streamed home listings, store listings too). The fixtures' times are scrubbed
+// to random dates, so each test sets them against its own clock.
+const DAY = 86400;
+const creationTimes = (doc) => {
+  const found = [];
+  JSON.stringify(doc, (key, value) => {
+    if (typeof value?.creation_time === 'number' && /ProductItem$/.test(value.__typename ?? '')) found.push(value);
+    return value;
+  });
+  return found;
+};
+
+test('Older than takes out listings older than the days picked, and a listing with no time stays', async () => {
+  const [line] = await fixtureLines('marketplace-search.jsonl');
+  const now = 2_000_000_000;
+  // Ages cycle through half a day, 3 days, 10 days and 40 days, and the last listing has no time.
+  const AGES = [0.5, 3, 10, 40];
+  const aged = () => {
+    const doc = parseLine(line);
+    const listings = creationTimes(doc);
+    listings.forEach((listing, i) => { listing.creation_time = now - AGES[i % AGES.length] * DAY; });
+    delete listings.at(-1).creation_time;
+    return { doc, ids: listings.map((listing, i) => [listing.id, i === listings.length - 1 ? null : AGES[i % AGES.length]]) };
+  };
+  const { ids } = aged();
+  assert.equal(ids.length, 24);
+  for (const days of [1, 7, 30]) {
+    const { doc } = aged();
+    const { rule, filtered, diagnostics } = setup({ 'filterMarketplace.shipped': false, 'filterMarketplace.age': days }, { now: () => now * 1000 });
+    assert.equal(rule.transform(doc, SEARCH), true, `${days} days`);
+    const left = new Set(searchEdges(doc).map((edge) => listingOf(edge)?.id).filter(Boolean));
+    const older = ids.filter(([, age]) => age !== null && age > days).map(([id]) => id);
+    assert.deepEqual(ids.filter(([id]) => !left.has(id)).map(([id]) => id), older, `${days} days: only the older ones go`);
+    assert.ok(left.has(ids.at(-1)[0]), 'a listing with no time stays');
+    assert.equal(filtered(), `${older.length} older than you picked`);
+    assert.ok(diagnostics.decisions().every((d) => d.signal === 'age'));
+  }
+  // Any age, or a value the panel doesn't offer, changes nothing.
+  for (const age of [0, undefined, 2]) {
+    const { doc } = aged();
+    const before = JSON.stringify(doc);
+    assert.equal(setup({ 'filterMarketplace.shipped': false, 'filterMarketplace.age': age }, { now: () => now * 1000 }).rule.transform(doc, SEARCH), false, String(age));
+    assert.equal(JSON.stringify(doc), before);
+  }
+});
+
+test("Older than reads the streamed home feed's listings and Today's picks too, on the captured times", async () => {
+  // The streamed home feed: its three listings' times, the newest an hour before now.
+  const lines = await fixtureLines('MarketplaceCometBrowseFeedLightPaginationQuery.jsonl');
+  const generals = [];
+  for (const chunk of lines) {
+    JSON.stringify(parseLine(chunk), (key, value) => {
+      if (value?.__typename === 'MarketplaceFeedGeneralListingObject') generals.push(value);
+      return value;
+    });
+  }
+  const times = generals.map((node) => node.listing.creation_time);
+  assert.equal(times.length, 3);
+  const now = Math.max(...times) + 3600;
+  assert.deepEqual(generals.map((node) => edgeListing({ node }).created), times);
+  const { rule, filtered } = setup({ 'filterMarketplace.shipped': false, 'filterMarketplace.age': 30 }, { now: () => now * 1000 });
+  let gone = 0;
+  for (const chunk of lines) {
+    const doc = parseLine(chunk);
+    const had = JSON.stringify(doc).includes('"MarketplaceFeedGeneralListingObject"');
+    rule.transform(doc, SEARCH);
+    if (had && !JSON.stringify(doc).includes('"MarketplaceFeedGeneralListingObject"')) gone++;
+  }
+  assert.equal(gone, times.filter((time) => now - time > 30 * DAY).length);
+  assert.equal(gone, 2);
+  assert.equal(filtered(), '2 older than you picked');
+
+  // Today's picks fetched over GraphQL loses its older listings from the list.
+  const [picksLine] = await fixtureLines('marketplace-picks.jsonl');
+  const listings = picksOf(parseLine(picksLine));
+  const newest = Math.max(...listings.map((listing) => listing.creation_time));
+  const fetched = parseLine(picksLine);
+  const picks = setup({ 'filterMarketplace.shipped': false, 'filterMarketplace.age': 1 }, { now: () => (newest + 3600) * 1000 });
+  assert.equal(picks.rule.transform(fetched, SEARCH), true);
+  assert.deepEqual(picksOf(fetched).map((listing) => listing.id), listings.filter((listing) => listing.creation_time === newest).map((listing) => listing.id));
 });
 
 test('with every option off the rule leaves the answer alone', async () => {
