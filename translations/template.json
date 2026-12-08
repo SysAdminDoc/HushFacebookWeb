@@ -536,7 +536,7 @@
   "Opening": "Opening",
   "Opens a GitHub report with your versions and settings filled in, for you to add what happened.": "Opens a GitHub report with your versions and settings filled in, for you to add what happened.",
   "Opens comments in the order you pick instead of Most relevant. It works on a post's own page and when you open a post's comments from the feed. You can still change the order on any post.": "Opens comments in the order you pick instead of Most relevant. It works on a post's own page and when you open a post's comments from the feed. You can still change the order on any post.",
-  "Opens every folded reply under comments, and the hidden comments Facebook folds away, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.": "Opens every folded reply under comments, and the hidden comments Facebook folds away, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
+  "Opens every folded reply and Facebook's hidden comments, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.": "Opens every folded reply and Facebook's hidden comments, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
   "Opens outside links directly instead of through l.facebook.com, so Facebook doesn't record the click.": "Opens outside links directly instead of through l.facebook.com, so Facebook doesn't record the click.",
   "Or a font you have installed, by name": "Or a font you have installed, by name",
   "Or your own color, like #7B3FE4": "Or your own color, like #7B3FE4",

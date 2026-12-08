@@ -140,7 +140,7 @@ export default {
   section: 'comments',
   android: 'Comment sheet options',
   title: 'Show every reply',
-  description: "Opens every folded reply under comments, and the hidden comments Facebook folds away, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
+  description: "Opens every folded reply and Facebook's hidden comments, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
   default: false,
 
   setup({ doc, win, router, diagnostics, enabled }) {
