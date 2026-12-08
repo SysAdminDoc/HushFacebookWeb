@@ -181,9 +181,8 @@ export function createBridgeStorage(bridge, { log } = {}) {
   const data = new Map();
   const pageLoadData = new Map();
   const written = new Set();
-  // When this tab last wrote each key, and how many of its writes are still unanswered, so a
-  // reload can tell a write the saved copy already holds from one it may not.
-  const lastWrite = new Map();
+  // How many of this tab's writes of each key are still unanswered, so a reload can tell a write
+  // the saved copy already holds from one it may not.
   const unanswered = new Map();
   // Storage failures that may have hidden another tab's change: per key when the failure said
   // which keys it was reading, and for every key when it couldn't. failureAtWrite keeps the
@@ -193,7 +192,22 @@ export function createBridgeStorage(bridge, { log } = {}) {
   const failuresFor = (key) => keylessFailures + (keyFailures.get(key) ?? 0);
   const failureAtWrite = new Map();
   const hiddenSinceWrite = (key) => failureAtWrite.has(key) && failureAtWrite.get(key) !== failuresFor(key);
-  let writeCount = 0;
+  // What storage holds as far as this tab has heard (read answers, pushes, its own saved
+  // writes), and failuresFor(key) when it last heard each key. A write that fails goes back to
+  // that, not to what the page showed when it was made.
+  const inStorage = new Map();
+  const heardFailures = new Map();
+  const savedVersions = new Map();
+  // Every write answered as saved stamps its key with the next count, so a read that began
+  // before that answer can't be told apart from one that ran before the write landed.
+  const landedAt = new Map();
+  let answerCount = 0;
+  // What each read still on its way has heard of since it began, key by key.
+  const readers = new Set();
+  // Reads are numbered as they begin. readKeys keeps the number of the last one whose answer
+  // the page took for each key.
+  let reads = 0;
+  const readKeys = new Map();
   const queuedWrites = new Map();
   const confirmedWrites = new Map();
   const directVersions = new Map();
@@ -226,6 +240,27 @@ export function createBridgeStorage(bridge, { log } = {}) {
   let reloaded = null;
   const copy = (value) => (value === undefined ? undefined : structuredClone(value));
   const same = (a, b) => stringify(a) === stringify(b);
+  const record = (key, value) => {
+    if (value === undefined || value === null) inStorage.delete(key);
+    else inStorage.set(key, copy(value));
+    heardFailures.set(key, failuresFor(key));
+    for (const heard of readers) heard.set(key, [...(heard.get(key) ?? []), inStorage.get(key)]);
+  };
+  // A value for a key that this tab's own writes can't explain (what it last heard there when it
+  // sent the write, and its writes still on their way under that one) is another tab's change.
+  // A failed write of the key is dropped then, so Retry doesn't send it over that change, and one
+  // still on its way isn't kept for Retry if it fails.
+  const notice = (key, value) => {
+    const operation = confirmedWrites.get(key);
+    const found = value === null ? undefined : value;
+    if (!operation?.allowed || operation.allowed.some((allowed) => same(allowed, found))) return;
+    if (operation.failed) confirmedWrites.delete(key);
+    else if (operation.inFlight) operation.overtaken = true;
+  };
+  const hear = (key, value) => {
+    record(key, value);
+    notice(key, value);
+  };
   const tell = (key, value, source = 'remote') => {
     for (const listener of listeners.get(key) ?? []) {
       try {
@@ -298,25 +333,43 @@ export function createBridgeStorage(bridge, { log } = {}) {
     const startedAt = revision;
     const startedEpoch = revisionEpoch;
     const startedFailureRevision = storageFailureRevision;
-    // This tab's value stands for a key it wrote after the read began, whose write was still
-    // unanswered then, or whose write is still queued to go once this load is done. One answered
-    // before it is in the saved copy, or something newer is.
-    const startedWrites = writeCount;
-    const unansweredAtStart = new Set(unanswered.keys());
-    const keepsLocal = (key) => written.has(key) && (
-      queuedWrites.has(key) || unansweredAtStart.has(key) || (lastWrite.get(key) ?? 0) > startedWrites
-    );
+    // A write of this tab's answered as saved after the read began may have landed before the
+    // read ran or after it, so the read says nothing about that key. Answers come back in the
+    // order storage ran them, so one answered before the read began is in what it finds, or
+    // something newer is.
+    const startedAnswers = answerCount;
+    const readNumber = ++reads;
+    const ambiguous = (key) => (landedAt.get(key) ?? 0) > startedAnswers;
+    // The page keeps this tab's value for a key whose write is still queued or on its way.
+    const holds = (key) => queuedWrites.has(key) || unanswered.has(key) || ambiguous(key);
+    // Even then, a value the tab hasn't heard there since the read began is another tab's.
+    const heardAtStart = new Map(inStorage);
+    const heardWhileReading = new Map();
+    readers.add(heardWhileReading);
+    const unexplained = (key, value) => {
+      const found = value === null ? undefined : value;
+      return !same(heardAtStart.get(key), found) && !(heardWhileReading.get(key) ?? []).some((heard) => same(heard, found));
+    };
+    const evidence = (key, value) => {
+      if (!ambiguous(key) || unexplained(key, value)) notice(key, value);
+    };
     // Cleared as each way out of the load runs, not a turn later when its promise settles, so a
     // Retry right after the page heard it was ready (and then a failure) reads storage again.
     const thisLoad = {};
     currentLoad = thisLoad;
     const done = () => {
+      readers.delete(heardWhileReading);
       if (currentLoad === thisLoad) loadPending = false;
     };
     loadPending = true;
     setStatus('loading');
     loadPromise = request('storage:load').then((saved) => {
       if (storageFailureRevision !== startedFailureRevision) {
+        // A failure since the read began may have hidden a change from it, so the page doesn't
+        // take what it found. That still shows another tab's change under a write of this tab's.
+        for (const key of [...confirmedWrites.keys()]) {
+          evidence(key, saved && Object.hasOwn(saved, key) ? saved[key] : undefined);
+        }
         done();
         return false;
       }
@@ -375,31 +428,41 @@ export function createBridgeStorage(bridge, { log } = {}) {
         if (newerRemote(key)) pageLoadData.set(key, copy(change.value));
       }
 
-      // What this read found is newer than any write answered before it began, so one of those
-      // whose failure lands after it doesn't roll the key back past it (sendConfirmed).
+      // What storage held when the read ran, even under a write still on its way: that write's
+      // answer or a push says what comes after.
+      for (const key of new Set([...snapshot.keys(), ...data.keys(), ...inStorage.keys(), ...confirmedWrites.keys()])) {
+        if (ambiguous(key) || newerRemote(key)) evidence(key, snapshot.get(key));
+        else {
+          hear(key, snapshot.get(key));
+          readKeys.set(key, readNumber);
+        }
+      }
+
+      // What this read found is newer than any write answered before it began, so a late answer
+      // of one of those doesn't move the key past it (sendConfirmed, failedUnder).
       for (const key of new Set([...snapshot.keys(), ...data.keys(), ...confirmedWrites.keys()])) {
-        if (keepsLocal(key) || newerRemote(key)) continue;
+        if (holds(key) || newerRemote(key)) continue;
         keyEvents.set(key, (keyEvents.get(key) ?? 0) + 1);
       }
       for (const key of data.keys()) {
-        if (snapshot.has(key) || keepsLocal(key) || newerRemote(key)) continue;
+        if (snapshot.has(key) || holds(key) || newerRemote(key)) continue;
         data.delete(key);
         tell(key, undefined, 'load');
       }
       for (const [key, value] of snapshot) {
-        if (keepsLocal(key) || newerRemote(key) || same(data.get(key), value)) continue;
+        if (holds(key) || newerRemote(key) || same(data.get(key), value)) continue;
         data.set(key, copy(value));
         tell(key, value, 'load');
       }
       if (savedRevisionsValid && savedStorageEpoch === storageEpoch) {
         for (const key of snapshot.keys()) {
-          if (keepsLocal(key) || newerRemote(key)) continue;
+          if (holds(key) || newerRemote(key)) continue;
           const savedRevision = savedRevisionFor(key);
           if (savedRevision !== null) appliedRevisions.set(key, savedRevision);
         }
       } else if (revisionEpoch !== startedEpoch) {
         for (const key of snapshot.keys()) {
-          if (keepsLocal(key) || newerRemote(key)) continue;
+          if (holds(key) || newerRemote(key)) continue;
           const accepted = acceptedRevisions.get(key);
           if (Number.isSafeInteger(accepted)) appliedRevisions.set(key, accepted);
         }
@@ -472,7 +535,10 @@ export function createBridgeStorage(bridge, { log } = {}) {
       if (
         meta?.snapshot && (!loaded || loadPending) && written.has(key) && !hiddenSinceWrite(key)
         && !Number.isSafeInteger(accepted) && !Number.isSafeInteger(barrier)
-      ) continue;
+      ) {
+        hear(key, next);
+        continue;
+      }
       if (Number.isSafeInteger(accepted) && accepted >= 0) {
         const floor = acceptedRevisions.get(key) ?? accepted;
         acceptedRevisions.set(key, Math.max(floor, accepted));
@@ -493,9 +559,9 @@ export function createBridgeStorage(bridge, { log } = {}) {
       // This tab's own writes come back too, already in the copy.
       const ownEcho = written.has(key) && same(data.get(key), next);
       keyEvents.set(key, (keyEvents.get(key) ?? 0) + 1);
-      // A newer value from another tab replaces a write of this tab's that failed, so Retry
-      // doesn't send the old one over it.
-      if (!ownEcho && confirmedWrites.get(key)?.failed && !same(data.get(key), next)) confirmedWrites.delete(key);
+      // Storage holds this now. A value from another tab replaces a write of this tab's that
+      // failed, so Retry doesn't send the old one over it.
+      hear(key, next);
       const newerRemote = (!loaded || loadPending) && !ownEcho;
       if (newerRemote) {
         remoteChanges.set(key, {
@@ -547,8 +613,9 @@ export function createBridgeStorage(bridge, { log } = {}) {
     if (operation.basedOn) operation.basedOn.next = newer;
     const { key } = operation;
     const back = newer.rolledBack;
+    // The newer one failed too, kept for Retry or dropped, and nothing has moved the key since.
     if (
-      newer.failed && back && confirmedWrites.get(key) === newer && directVersions.get(key) === newer.version
+      back && !newer.inFlight && directVersions.get(key) === newer.version
       && (keyEvents.get(key) ?? 0) === back.events && same(data.get(key), back.to)
     ) {
       if (previous === undefined) data.delete(key);
@@ -565,9 +632,23 @@ export function createBridgeStorage(bridge, { log } = {}) {
     operation.failed = false;
     operation.sent = true;
     operation.inFlight = true;
+    operation.overtaken = false;
+    operation.rolledBack = null;
+    operation.sentAtRead = reads;
+    operation.allowed = [
+      inStorage.get(key),
+      ...(operation.basedOn?.inFlight ? operation.basedOn.allowed ?? [] : []),
+      operation.value,
+    ];
     try {
       await send(key, operation.type, operation.payload);
       operation.inFlight = false;
+      landedAt.set(key, ++answerCount);
+      // An older write's answer coming back late doesn't count over a newer one's.
+      if (version >= (savedVersions.get(key) ?? 0)) {
+        savedVersions.set(key, version);
+        record(key, operation.value);
+      }
       if (confirmedWrites.get(key) === operation) {
         confirmedWrites.delete(key);
         if (directVersions.get(key) === version && (keyEvents.get(key) ?? 0) === events && !same(data.get(key), operation.value)) {
@@ -581,33 +662,30 @@ export function createBridgeStorage(bridge, { log } = {}) {
     } catch (error) {
       operation.inFlight = false;
       log?.error(WRITE_FAILED[operation.failure], error);
+      // Storage holds what this tab last heard there, unless an older write of its own is still
+      // on its way under this one and may yet land.
+      const under = Boolean(operation.basedOn?.inFlight);
       const before = operation.previous;
-      const previous = !operation.loaded && before === undefined ? copy(pageLoadData.get(key)) : before;
+      const previous = !under ? copy(inStorage.get(key))
+        : !operation.loaded && before === undefined ? copy(pageLoadData.get(key)) : before;
       const replaced = confirmedWrites.get(key) !== operation;
       if (replaced) failedUnder(operation, previous);
       else {
-        // A push while this was on its way that left the key at its old value (a snapshot
-        // repeating it, or the echo of an earlier write of this tab's) brought nothing newer.
-        if (
-          directVersions.get(key) === version
-          && ((keyEvents.get(key) ?? 0) === events || same(data.get(key), previous))
-        ) {
-          // Kept for Retry, unless a storage failure since the write may have hidden something
-          // newer. Then Retry's read decides instead of sending it again.
-          operation.failed = !hiddenSinceWrite(key);
-          if (!operation.failed) confirmedWrites.delete(key);
+        // Kept for Retry, unless another tab's change was heard since it was sent, or a storage
+        // failure since it was made may have hidden one. Then the page shows what storage holds.
+        operation.failed = !operation.overtaken && !hiddenSinceWrite(key);
+        if (!operation.failed) confirmedWrites.delete(key);
+        if (!same(data.get(key), previous)) {
           if (previous === undefined) data.delete(key);
-          else data.set(key, previous);
-          operation.rolledBack = { to: copy(previous), events: keyEvents.get(key) ?? 0 };
-          written.delete(key);
+          else data.set(key, copy(previous));
           tell(key, previous, 'rollback');
-        } else {
-          // The key changed while this was on its way, to this write or to a newer value from
-          // another tab, so Retry has nothing to send again.
-          confirmedWrites.delete(key);
         }
-        storageFailureRevision++;
-        setStatus('error', error);
+        operation.rolledBack = { to: copy(previous), events: keyEvents.get(key) ?? 0 };
+        written.delete(key);
+        // A read that began after this was sent has already shown the key, with no failure since
+        // that could hide a change, so one dropped has nothing left for Retry to do.
+        const readSince = (readKeys.get(key) ?? 0) > operation.sentAtRead && heardFailures.get(key) === failuresFor(key);
+        if (operation.failed || under || !readSince) setStatus('error', error);
       }
       operation.reject(error);
       // null when a newer write of the key had replaced it, since that one's answer decides.
@@ -622,8 +700,10 @@ export function createBridgeStorage(bridge, { log } = {}) {
     // Retrying can't help once the extension is gone from this tab. Only a page reload does.
     if (reloaded) return Promise.resolve(false);
     if (writeRetry) return writeRetry;
+    // True only when the page ends ready, so the caller and the status agree.
+    const settled = (ok) => ok === true && status().state === 'ready';
     const failed = [...confirmedWrites.values()].filter((operation) => operation.failed);
-    if (!failed.length) return load();
+    if (!failed.length) return load().then(settled);
     writeRetry = (async () => {
       setStatus('loading');
       for (const operation of failed) {
@@ -635,12 +715,13 @@ export function createBridgeStorage(bridge, { log } = {}) {
           continue;
         }
         // A resend that a newer write replaced on its way failed under that one, which shows its
-        // own error if it fails too, so Retry goes on and reads storage like any other.
-        if (await sendConfirmed(operation) === false) return false;
+        // own error if it fails too, and one dropped for another tab's change has nothing left
+        // to send, so Retry goes on and reads storage like any other. One kept stops it.
+        if (await sendConfirmed(operation) === false && operation.failed) return false;
       }
       // Read the authoritative snapshot after recovery, including other tabs' newer writes.
       setStatus('error', lastError);
-      return load();
+      return settled(await load());
     })().finally(() => { writeRetry = null; });
     return writeRetry;
   };
@@ -678,7 +759,6 @@ export function createBridgeStorage(bridge, { log } = {}) {
     if (operation.basedOn) operation.basedOn.next = operation;
     confirmedWrites.set(key, operation);
     written.add(key);
-    lastWrite.set(key, ++writeCount);
     failureAtWrite.set(key, failuresFor(key));
     if (value === undefined) data.delete(key);
     else data.set(key, copy(value));
@@ -739,6 +819,7 @@ export function createBridgeStorage(bridge, { log } = {}) {
         const next = committed === undefined || committed === null ? undefined : copy(committed);
         if (next === undefined) data.delete(key);
         else data.set(key, next);
+        record(key, next);
         if (versioned) appliedRevisions.set(key, answer.revision);
         tell(key, next, 'ack');
         if (payload.mutation?.seen && validSeenBarrier(answer?.seenCleared)) {
