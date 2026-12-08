@@ -286,16 +286,33 @@ export function readAdSignals(post, { labelCache } = {}) {
   return corroborated ? { adButton: true } : null;
 }
 
+// Runs fn in the first task after the page's next paint, when its layout is fresh. Reading a box
+// before then lays the whole page out inside the task: live on 2026-12-08, a retry on a Home that
+// had just loaded spent 117 ms in the post's getBoundingClientRect. A hidden tab doesn't paint,
+// so fn runs straight away there.
+export function afterPaint(view, fn) {
+  if (typeof view?.requestAnimationFrame !== 'function' || view.document?.hidden) {
+    fn();
+    return;
+  }
+  view.requestAnimationFrame(() => view.setTimeout(fn, 0));
+}
+
 // Watches posts and hides the ones that read as ads. Each post is read when it appears and
-// a few times after, because Facebook fills in the header after the post itself.
-export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, onAdButton, schedule = setTimeout, cancel = clearTimeout }) {
+// a few times after, because Facebook fills in the header after the post itself. Those later
+// reads wait for a paint (paint, afterPaint by default).
+export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, onAdButton, schedule = setTimeout, cancel = clearTimeout, paint = (element, fn) => afterPaint(element.ownerDocument?.defaultView, fn) }) {
   const RETRIES = [300, 1200, 3000];
   const timers = new Map();
   const settled = new WeakSet();
+  // Each post's current round of retries, so a read waiting on a paint after the post went or
+  // was tracked again is dropped.
+  const rounds = new WeakMap();
 
   function forget(element) {
     for (const timer of timers.get(element) ?? []) cancel(timer);
     timers.delete(element);
+    rounds.delete(element);
     settled.delete(element);
   }
 
@@ -316,9 +333,13 @@ export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, o
   // reported after the last one.
   function track({ element }) {
     forget(element);
+    const round = {};
+    rounds.set(element, round);
     timers.set(element, RETRIES.map((delay) => schedule(() => {
       timers.get(element)?.shift();
-      check(element);
+      paint(element, () => {
+        if (rounds.get(element) === round) check(element);
+      });
     }, delay)));
     check(element);
   }

@@ -11,7 +11,7 @@ import { createLabelCache } from '../src/core/dom/label-cache.js';
 import { createPostTracker } from '../src/core/dom/posts.js';
 import { isHidden, normalizeText } from '../src/core/dom/visible-text.js';
 import hideSponsoredPosts from '../src/features/feed/hide-sponsored-posts.js';
-import { adLabel, glyphStrings, isAdsAboutLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
+import { adLabel, afterPaint, glyphStrings, isAdsAboutLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
 
 const windows = [];
 afterEach(async () => {
@@ -285,34 +285,78 @@ test('the watcher hides an ad once its label fills in, and reports an unread ad 
   const hider = { hide: (element, reason) => { hidden.push([element, reason]); return true; }, showAll() {} };
   const queue = [];
   const schedule = (fn) => { queue.push(fn); return queue.length; };
+  const paints = [];
   const cancelled = new Set();
   const ads = [];
   const buttons = [];
   let on = true;
   watchSponsoredPosts({
-    posts, hider, enabled: () => on, schedule, cancel: (id) => cancelled.add(id),
+    posts, hider, enabled: () => on, schedule, cancel: (id) => cancelled.add(id), paint: (element, fn) => paints.push(fn),
     onAd: (result) => ads.push(result.signal), onAdButton: (element) => buttons.push(element),
   });
   for (const element of [first, second]) listeners['post/add'][0]({ element });
   assert.equal(hidden.length, 0);
   assert.equal(buttons.length, 0, 'not on the first look');
+  assert.equal(paints.length, 0, 'the first look reads the post right away');
+  const retry = (n) => {
+    queue[n]();
+    paints.shift()();
+  };
 
   second.querySelector('.late').textContent = 'Sponsored';
   queue[3]();
+  assert.equal(hidden.length, 0, 'a retry reads the post only after the next paint');
+  paints.shift()();
   assert.deepEqual(hidden, [[second, 'Sponsored']]);
   assert.deepEqual(ads, ['header label']);
   assert.ok(cancelled.has(5) && cancelled.has(6), "the hidden post's other retries are cancelled");
 
-  queue[0]();
-  queue[1]();
+  retry(0);
+  retry(1);
   assert.equal(buttons.length, 0);
-  queue[2]();
+  retry(2);
   assert.deepEqual(buttons, [first], 'reported after the last retry');
 
   on = false;
   first.querySelector('.byline').innerHTML = '<span>Ad</span>';
   listeners['post/update'][0]({ element: first });
   assert.equal(hidden.length, 1, 'nothing happens while the switch is off');
+});
+
+test('a retry reads its post in the first task after a frame, straight away in a hidden tab, and not at all once the post went', () => {
+  const steps = [];
+  const view = { document: { hidden: false }, requestAnimationFrame: (fn) => steps.push(['frame', fn]), setTimeout: (fn, ms) => steps.push([`task ${ms}`, fn]) };
+  let ran = 0;
+  afterPaint(view, () => ran++);
+  assert.deepEqual(steps.map(([step]) => step), ['frame']);
+  steps.shift()[1]();
+  assert.deepEqual(steps.map(([step]) => step), ['task 0']);
+  assert.equal(ran, 0, 'not in the frame callback, which runs before the page lays out');
+  steps.shift()[1]();
+  assert.equal(ran, 1);
+  view.document.hidden = true;
+  afterPaint(view, () => ran++);
+  assert.equal(ran, 2, "a hidden tab doesn't paint");
+  afterPaint(undefined, () => ran++);
+  assert.equal(ran, 3);
+
+  const win = page(post({ n: 1, byline: '<span class="late"></span>' }));
+  const element = win.document.querySelector('[aria-posinset]');
+  const listeners = {};
+  const queue = [];
+  const paints = [];
+  let hidden = 0;
+  watchSponsoredPosts({
+    posts: { on(type, fn) { (listeners[type] ??= []).push(fn); return () => {}; }, current: () => [] },
+    hider: { hide: () => ++hidden },
+    enabled: () => true, schedule: (fn) => queue.push(fn), cancel() {}, paint: (_, fn) => paints.push(fn),
+  });
+  listeners['post/add'][0]({ element });
+  element.querySelector('.late').textContent = 'Sponsored';
+  queue[0]();
+  listeners['post/remove'][0]({ element });
+  paints.shift()();
+  assert.equal(hidden, 0, 'the read waiting on the paint is dropped with the post');
 });
 
 test('Hide sponsored posts hides a drawn ad in content mode, counts it, and lets it back when switched off', async () => {
