@@ -6,6 +6,7 @@
 * Default comment order set to All comments picks Newest on posts that don't offer All comments anymore, and a note says so the first time. Newest shows every comment too, just newest first. Before this, those posts stayed on Most relevant without a word.
 * Show every reply also opens the "View hidden comments" fold Facebook puts at the bottom of some posts, once per post.
 * Filter Marketplace listings has a new Hide listings older than choice: 1, 7 or 30 days. It goes by when each listing was posted, in search results, the home feed and Today's picks. It starts off.
+* **Tooling:** eslint 10.16.0, globals 17.15.0 and Playwright 1.65.2.
 
 ## v0.0.62 (2026-12-05)
 
