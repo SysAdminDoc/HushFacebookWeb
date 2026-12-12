@@ -66,6 +66,33 @@ test('an ad pointing at a Facebook Page still goes with its box, and the column 
   assert.deepEqual(columnAdBoxes(doc), [doc.querySelector('.sponsored')]);
 });
 
+// The box's heading and an ad's menu button as Facebook worded them on 2026-12-12 with the account
+// in each language. NAME stands where the advertiser's name goes.
+const WORDED = {
+  pl: ['Sponsorowane', 'Otwórz menu zawartości sponsorowanej użytkownika NAME'],
+  es: ['Publicidad', 'Abrir menú para el contenido patrocinado de NAME'],
+  fr: ['Sponsorisé', 'Ouvrez le menu pour le contenu sponsorisé de NAME'],
+  de: ['Anzeige', 'Menü für werbliche Inhalte von NAME öffnen'],
+  pt: ['Patrocinado', 'Abrir menu do conteúdo patrocinado de NAME'],
+  it: ['Sponsorizzato', 'Apri il menu per i contenuti sponsorizzati di NAME'],
+};
+
+for (const [lang, [heading, menu]] of Object.entries(WORDED)) {
+  test(`the ${lang} box: found by its heading, and an ad pointing at a Facebook Page goes with it by its menu button's words`, () => {
+    const worded = (name, href) => `<div class="ad"><div><a role="link" href="${href}"><span>${name}</span></a>
+      <div><span><div role="button" aria-haspopup="menu" aria-label="${menu.replace('NAME', name)}"></div></span></div></div></div>`;
+    const ads = worded('Shop', 'https://l.facebook.com/l.php?u=https%3A%2F%2Fshop.example%2F') + worded('A Page', 'https://www.facebook.com/somepage');
+    const doc = page(sponsoredBox(ads, `${heading}${ZWSP}`) + friendRequests).document;
+    assert.deepEqual(columnAdBoxes(doc).length, 0, 'not while the page says no language');
+    doc.documentElement.lang = lang;
+    const boxes = columnAdBoxes(doc);
+    assert.equal(boxes.length, 1);
+    assert.ok(boxes[0] === doc.querySelector('.sponsored'), 'the whole box, not just its heading');
+    doc.documentElement.lang = lang === 'it' ? 'de' : 'it';
+    assert.equal(columnAdBoxes(doc).length, 0, "another language's page");
+  });
+}
+
 test('a block with a link into Facebook and no ad button is never part of the box', () => {
   // No other heading in the column, so only the link keeps the box from taking the contacts.
   const contacts = '<div class="contacts"><a role="link" href="/messages/t/1">A Friend</a></div>';

@@ -28,8 +28,24 @@ export const FRIEND_REQUESTS_CSS = `html[data-hfw-route="home"] [${FRIEND_REQUES
 const COLUMN = '[role="complementary"]';
 const HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 
-const hasAdMenu = (element) => [...element.querySelectorAll('[role="button"][aria-label]')]
-  .some((button) => /sponsored content$/i.test(normalizeText(button.getAttribute('aria-label'))));
+// An ad's own menu button, by its label: "Open menu for <advertiser> sponsored content", and
+// the same in the page's language (<html lang>, its first part), each read on Home on 2026-12-12.
+const AD_MENU = /sponsored content$/i;
+const AD_MENU_BY_LANGUAGE = new Map([
+  ['pl', /^otwórz menu zawartości sponsorowanej użytkownika /i],
+  ['es', /^abrir menú para el contenido patrocinado de /i],
+  ['fr', /^ouvrez le menu pour le contenu sponsorisé de /i],
+  ['de', /^menü für werbliche inhalte von .+ öffnen$/i],
+  ['pt', /^abrir menu do conteúdo patrocinado de /i],
+  ['it', /^apri il menu per i contenuti sponsorizzati di /i],
+]);
+const hasAdMenu = (element) => {
+  const own = AD_MENU_BY_LANGUAGE.get(pageLanguage(element.ownerDocument).toLowerCase().split(/[-_]/)[0]);
+  return [...element.querySelectorAll('[role="button"][aria-label]')].some((button) => {
+    const label = normalizeText(button.getAttribute('aria-label')).normalize('NFC');
+    return AD_MENU.test(label) || Boolean(own?.test(label));
+  });
+};
 
 function intoFacebook(href) {
   let url;
