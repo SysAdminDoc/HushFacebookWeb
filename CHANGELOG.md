@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **Tooling:** The release walk's 15 minute budget counts only the walk now. It used to count the wait for other jobs in the build queue too, so v0.0.64's 10 minute walk read as 19. Preflight's budget is two minutes, since the suite has doubled while each test runs as fast as before.
+
 ## v0.0.64 (2026-12-12)
 
 This release carries 0.0.63 and 0.0.64. Facebook renamed the field that marks its ads on Home this month, and Hide sponsored posts reads the new name. Hide suggested posts and Hide sponsored posts also read Facebook in six more languages (#22), and Hide Follow and Join buttons works again. Settings now come in Arabic (#6) and Traditional Chinese (#23).

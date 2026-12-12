@@ -22,7 +22,8 @@ import { ASSETS, LIVE_BUDGET_MS, NOTES_FILE, PUBLISHED, SUMS_FILE, bannerVersion
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DIST = path.join(ROOT, 'dist');
 const STATE_FILE = path.join(ROOT, '.release', 'state.json');
-const PREFLIGHT_BUDGET_MS = 60_000;
+// About 40 ms a test capped at two cores: 1,196 tests took 42 s, 2,331 took 93 s (v0.0.64).
+const PREFLIGHT_BUDGET_MS = 120_000;
 const LIVE_SCRIPT = path.join(ROOT, '.claude', 'live-review', 'inject.py');
 const LIVE_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
 
@@ -159,11 +160,13 @@ async function live(head, state, { full }) {
     throw new Refused(error.message);
   }
   console.log(`\n> build-queue: ${inner}`);
-  const started = Date.now();
   const result = spawnSync('pwsh', ['-NoProfile', '-File', queue, '-Label', `hushfacebook-web ${head.tag} live check`, '-Run', inner], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
   if (result.status !== 0) throw new Refused(`The live check failed (exit ${result.status}). Verdicts are in ${path.join(out, 'walk.json')}.`);
   const walk = full ? 'every scenario' : only ? `HFW_ONLY ${only}` : 'release walk';
-  if (!full && !only && Date.now() - started > LIVE_BUDGET_MS) console.warn('The release walk went over its 15 minute budget. Find what got slow before the next release.');
+  // The walk's own minutes from walk.json. The stage's clock also counts the wait for other
+  // jobs in the build queue (9 of v0.0.64's 19 minutes), which says nothing about the walk.
+  const { minutes } = await readJson(path.join(out, 'walk.json'), {});
+  if (!full && !only && minutes * 60_000 > LIVE_BUDGET_MS) console.warn(`The release walk took ${minutes} minutes, over its 15 minute budget. Find what got slow before the next release.`);
   console.log(`\nWalk passed (${walk}). Verdicts: ${path.join(out, 'walk.json')}, results: ${path.join(out, 'results.json')}.`);
   return { out, walk };
 }
@@ -232,7 +235,7 @@ async function main() {
   await mkdir(path.dirname(STATE_FILE), { recursive: true });
   await writeFile(STATE_FILE, `${JSON.stringify(record(state, args.stage, head, { ...data, ms }), null, 2)}\n`);
   console.log(`\n${args.stage} for ${head.tag} done in ${seconds} s.`);
-  if (args.stage === 'preflight' && ms > PREFLIGHT_BUDGET_MS) console.warn(`Preflight went over its one-minute budget. Find what got slow before the next release.`);
+  if (args.stage === 'preflight' && ms > PREFLIGHT_BUDGET_MS) console.warn(`Preflight took ${(ms / 1000).toFixed(1)} s, over its two-minute budget. Find what got slow before the next release.`);
 }
 
 main().catch((error) => {
