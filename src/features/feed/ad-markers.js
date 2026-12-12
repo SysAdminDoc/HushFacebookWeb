@@ -79,7 +79,18 @@ const hasAdData = (node) => isRecord(node) && Object.values(node).some((value) =
 
 const LABEL_TYPENAME = 'CometStorySponsoredLabelStrategy';
 const FOLLOW_TYPENAME = 'CometFeedStoryFollowButtonStrategy';
-const JOIN_TYPENAME = 'GroupJoinForumAction';
+// Facebook's own code (read 2026-12-12) fills the title's follow_button section from three
+// types: the plain one, this one on a post with several authors, and
+// CometFeedStoryBoostPostInlineHeaderStrategy, a Page's own Boost button. Someone you follow can
+// post with someone you don't, so this one takes no post out. It only tells the suggestion check
+// that a story Facebook filed as suggested has its button.
+const COLLAB_FOLLOW_TYPENAME = 'CometFeedStoryCollabFollowButtonStrategy';
+// The Join button's action is one of three types in that code, with GroupJoinedGroupAction for
+// a group you're already in. Every captured Home story carried the first, and a captured group
+// suggestions row held 9 of the second among its 20 groups (2026-10-21).
+const JOIN_TYPENAMES = new Set(['GroupJoinForumAction', 'GroupJoinGroupAction', 'GroupJoinLOVAction']);
+const JOIN_TEXT = [...JOIN_TYPENAMES].map((name) => `"${name}"`);
+const isJoinAction = (value) => JOIN_TYPENAMES.has(value.__typename);
 // Rows of people or groups Facebook puts between posts, each a feed edge of its own.
 const GROUPS_TYPENAME = 'GroupsYouShouldJoinFeedUnit';
 // The People you may know row came as a PaginatedPeopleYouMayKnowFeedUnit on 2026-10-21, and
@@ -125,10 +136,10 @@ export const hasSponsoredLabel = (node) => storyHas(node, LABEL_TYPENAME);
 // The Follow and Join buttons that mark a suggestion sit in the story's title, next to the
 // author's name. Elsewhere in a story (a shared post's layout, a group you're in) they mean
 // something else. When Facebook moves the title, the whole story is searched instead.
-export function titleHas(node, typename) {
-  const title = node?.comet_sections?.context_layout?.story?.comet_sections?.title;
-  return isObject(title) ? storyHas(title, typename) : storyHas(node, typename);
-}
+const titleOf = (node) => node?.comet_sections?.context_layout?.story?.comet_sections?.title;
+const titleMatches = (node, test) => storyMatches(isObject(titleOf(node)) ? titleOf(node) : node, test);
+export const titleHas = (node, typename) => titleMatches(node, (value) => value.__typename === typename);
+const hasJoin = (node) => titleMatches(node, isJoinAction);
 
 // The group an address points at, the part after /groups/ (an id or the name in its
 // address), or null.
@@ -142,9 +153,9 @@ export function groupInHref(href) {
 // group it went to, gives the address too (2026-10-21 capture, all 15 group_join stories).
 export function joinGroups(node) {
   const groups = new Set();
-  const title = node?.comet_sections?.context_layout?.story?.comet_sections?.title;
-  storyMatches(isObject(title) ? title : node, (value) => {
-    if (value.__typename === JOIN_TYPENAME && value.group?.id != null) groups.add(String(value.group.id).toLowerCase());
+  const title = titleOf(node);
+  titleMatches(node, (value) => {
+    if (isJoinAction(value) && value.group?.id != null) groups.add(String(value.group.id).toLowerCase());
     return false;
   });
   for (const to of [node?.to, title?.story?.to]) {
@@ -158,7 +169,7 @@ export function joinGroups(node) {
 
 // A post from a group you're in that Facebook still gives a Join action, as it did once in
 // 250 Home answers on 2026-10-22. Facebook's own category says it isn't a suggestion.
-const isOwnGroupPost = (edge, node) => titleHas(node, JOIN_TYPENAME) && feedCategory(edge) === 'ORGANIC';
+const isOwnGroupPost = (edge, node) => hasJoin(node) && feedCategory(edge) === 'ORGANIC';
 
 // The groups of each such post in an answer, one set per post. A post inside another is read
 // on its own, the way pruneAds judges it.
@@ -477,10 +488,10 @@ export const AD_MARKERS = [
     id: 'group_join',
     feature: 'hideSuggestedPosts',
     surface: "news feed and groups feed (groups you aren't in)",
-    seen: '2026-10-11: 17 of 137 captured Home stories, always in the title section, drawn as "Group · Join"; 2026-10-22: one ORGANIC story in 250 Home answers carried it too, and stays',
-    text: [`"${JOIN_TYPENAME}"`],
+    seen: '2026-10-11: 17 of 137 captured Home stories, always in the title section, drawn as "Group · Join"; 2026-10-22: one ORGANIC story in 250 Home answers carried it too, and stays; 2026-12-12: all GroupJoinForumAction so far, the other two join actions go by what Facebook draws the button from',
+    text: JOIN_TEXT,
     scope: FEEDS,
-    match: (edge, node) => isObject(node) && 'cursor' in edge && titleHas(node, JOIN_TYPENAME) && !isOwnGroupPost(edge, node),
+    match: (edge, node) => isObject(node) && 'cursor' in edge && hasJoin(node) && !isOwnGroupPost(edge, node),
     action: 'drop-node',
   },
   {
@@ -772,23 +783,53 @@ export function createFeedGuard({ route, share = GUARD_SHARE, min = GUARD_MIN, k
 // it's about to pause gives its stories back to the count. kept(id) names a row that never
 // stands down.
 export const CATEGORY_ROW = 'suggested category';
-const hasButton = (node) => node.__typename === GROUPS_TYPENAME || titleHas(node, FOLLOW_TYPENAME) || titleHas(node, JOIN_TYPENAME);
+const isButton = (value) => value.__typename === FOLLOW_TYPENAME || value.__typename === COLLAB_FOLLOW_TYPENAME || isJoinAction(value);
+const hasButton = (node) => node.__typename === GROUPS_TYPENAME || titleMatches(node, isButton);
+
+// What a story with no button carries where one would be, for the log: the type names in its
+// title section, and whether a Follow or Join type sits somewhere else in the story. Type names
+// are Facebook's own words for kinds of things (User, Group, the code that draws a section), so
+// nothing of the post's is in it.
+const SHAPE_NAMES = 8;
+const SHAPES_SHOWN = 3;
+export function titleShape(node) {
+  const title = titleOf(node);
+  if (!isObject(title)) return 'no title section';
+  const names = new Set();
+  storyMatches(title, (value) => {
+    if (typeof value.__typename === 'string' && /^\w{1,80}$/.test(value.__typename)) names.add(value.__typename);
+    return false;
+  });
+  const shown = [...names].sort().slice(0, SHAPE_NAMES).join('+') || 'no types';
+  return storyMatches(node, isButton) ? `${shown} with a Follow or Join type outside the title` : shown;
+}
+const shapeSummary = (shapes) => [...shapes].filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]).slice(0, SHAPES_SHOWN)
+  .map(([shape, count]) => `${shape} (${count})`).join(', ');
 
 export function createSuggestionGuard({ route, min = GUARD_MIN, kept = () => false } = {}) {
   let filed = 0;
   let bare = 0;
   const down = new Map();
+  // What the stories with no button carry in their title on this page, each shape with its count.
+  const shapes = new Map();
   // The stories the check has counted, so the look ahead doesn't count them twice.
   const seen = new WeakSet();
   const turn = feedPage(route, () => {
     filed = 0;
     bare = 0;
     down.clear();
+    shapes.clear();
   });
-  // The stories of found filed as suggested that aren't counted yet, and how many have no button.
+  // The stories of found filed as suggested that aren't counted yet, and the ones with no button.
   const tally = (found) => {
     const stories = found.filter(([edge, ids]) => ids.includes(CATEGORY_ROW) && !seen.has(edge)).map(([edge]) => edge);
-    return [stories, stories.filter((edge) => !hasButton(edge.node)).length];
+    return [stories, stories.filter((edge) => !hasButton(edge.node))];
+  };
+  const note = (plain, by) => {
+    for (const edge of plain) {
+      const shape = titleShape(edge.node);
+      shapes.set(shape, (shapes.get(shape) ?? 0) + by);
+    }
   };
   const trips = (count, plain) => count >= min && plain > count / 2 && !down.has(CATEGORY_ROW) && !kept(CATEGORY_ROW);
   return {
@@ -796,15 +837,17 @@ export function createSuggestionGuard({ route, min = GUARD_MIN, kept = () => fal
       turn();
       const [stories, plain] = tally(found);
       filed += stories.length;
-      bare += plain;
+      bare += plain.length;
+      note(plain, 1);
       for (const edge of stories) seen.add(edge);
       stage?.undo(() => {
         filed -= stories.length;
-        bare -= plain;
+        bare -= plain.length;
+        note(plain, -1);
         for (const edge of stories) seen.delete(edge);
       });
       if (!trips(filed, bare)) return [];
-      const counts = { dropped: bare, checked: filed };
+      const counts = { dropped: bare, checked: filed, shapes: shapeSummary(shapes) };
       down.set(CATEGORY_ROW, counts);
       stage?.undo(() => down.delete(CATEGORY_ROW));
       return [[CATEGORY_ROW, counts]];
@@ -813,7 +856,7 @@ export function createSuggestionGuard({ route, min = GUARD_MIN, kept = () => fal
       turn();
       const found = edges.map((edge) => [edge, rows.filter((row) => row.action === 'drop-node' && rowMatches(row, edge)).map((row) => row.id)]);
       const [stories, plain] = tally(found);
-      const pausing = trips(filed + stories.length, bare + plain) ? new Set([...down.keys(), CATEGORY_ROW]) : down;
+      const pausing = trips(filed + stories.length, bare + plain.length) ? new Set([...down.keys(), CATEGORY_ROW]) : down;
       return found.filter(([, ids]) => ids.some((id) => !pausing.has(id))).map(([edge]) => edge);
     },
     paused() {
@@ -896,7 +939,7 @@ export function ownGroupsRule(id, enabled, onPost, { route } = {}) {
     id,
     enabled,
     observe: true,
-    markers: [`"${JOIN_TYPENAME}"`],
+    markers: JOIN_TEXT,
     match: (ctx) => ctx.transport === 'json-parse' || ctx.path.startsWith('/api/graphql'),
     transform(doc, ctx) {
       if (inScope({ scope: FEEDS }, ctx, route)) for (const groups of ownGroupPosts(doc)) onPost(groups);

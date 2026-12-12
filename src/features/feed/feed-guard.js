@@ -77,8 +77,10 @@ export function suggestionGuard({ router, storage, log, toast, title }) {
   return {
     guard,
     onStandDown(fresh) {
-      for (const [id, { dropped, checked }] of fresh) {
-        log?.warn(`Data row ${id} of ${title} read ${checked} suggested posts on this page and ${dropped} had no Follow or Join button, so it's paused here`);
+      // The detail says what those posts hold where the button would be, in Facebook's type
+      // names. Those are the page's words, so they stay out of the message Copy report shares.
+      for (const [id, { dropped, checked, shapes }] of fresh) {
+        log?.warn(`Data row ${id} of ${title} read ${checked} suggested posts on this page and ${dropped} had no Follow or Join button, so it's paused here`, shapes ? `Their titles hold: ${shapes}` : undefined);
       }
       if (!fresh.length) return;
       const [[, { dropped }]] = fresh;

@@ -55,19 +55,20 @@ function memoryStorage(values = new Map()) {
 function startSwitches({ href = 'https://www.facebook.com/', storage = memoryStorage(), also = [], option = () => false, now, page: shown = {} } = {}) {
   const rules = [];
   const warnings = [];
+  const details = [];
   const toasts = [];
   const page = { current: parseRoute(href) };
   const net = { transformResponses: (rule) => rules.push(rule) };
   for (const feature of [hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, ...also, hideAiPosts, hidePromotions]) {
     feature.setup({
       net, router: { current: () => page.current }, storage,
-      log: { info() {}, warn: (message) => warnings.push(message), error() {} },
+      log: { info() {}, warn: (message, detail) => { warnings.push(message); if (detail !== undefined) details.push(detail); }, error() {} },
       toast: (message, options) => toasts.push({ message, options }),
       settings: { subscribe() {} }, enabled: () => true, option, now, ...shown,
     });
   }
   const run = (line, ctx = graphql) => transformDocumentLine(line, rules, ctx);
-  return { rules, warnings, toasts, storage, page, run };
+  return { rules, warnings, details, toasts, storage, page, run };
 }
 
 // Every story in a line: its id, or null where a row took it.
@@ -274,6 +275,35 @@ test("a suggested category row Hide suggested posts' check pauses in the same an
   assert.equal(out.slice(0, GUARD_MIN).every((id) => id === null), true, '12 of the 24 that show is under the share, so the ad field still goes');
   assert.equal(out.slice(GUARD_MIN).every((id) => id !== null), true, 'the stories filed as suggested with no button stay');
   assert.deepEqual(switches.toasts.map(({ message }) => message.split('.')[0]), ['Hide suggested posts was about to hide 12 posts here with no Follow or Join button']);
+});
+
+// A story filed as suggested by a plain category, with the title section given.
+const suggestedWith = (n, title, more = {}) => ({
+  cat_sensitive: { enc: null, cat: 'ENGAGEMENT' },
+  cursor: `t${n}`,
+  node: { __typename: 'Story', id: `t${n}`, post_id: `880${n}`, comet_sections: { context_layout: { story: { comet_sections: { title } } }, ...more } },
+});
+const actorTitle = (section) => ({ __typename: 'CometFeedStoryTitleWithActorStrategy', story: { actors: [{ __typename: 'User', id: '1', name: 'Pat Example' }], comet_sections: { follow_button: section } } });
+const groupTitle = (typename) => ({ __typename: 'CometFeedStoryCommunityAttributionTitleStrategy', if_viewer_can_join_group: { join_action: { __typename: typename, group: { id: '5' } } } });
+
+// #22: the check only knew one of the join actions and one of the Follow sections Facebook's own
+// code draws those buttons from, so a feed of the others read as a feed with no buttons.
+test('a suggestion with any join action Facebook draws the button for, or the Follow section of a post with several authors, has its button, so the check never pauses over them', () => {
+  for (const title of [groupTitle('GroupJoinGroupAction'), groupTitle('GroupJoinLOVAction'), actorTitle({ __typename: 'CometFeedStoryCollabFollowButtonStrategy' })]) {
+    const switches = startSwitches();
+    for (let n = 0; n < GUARD_MIN + 4; n++) assert.deepEqual(kept(switches.run(answerOf([suggestedWith(n, title)]))), [null], `story ${n}`);
+    assert.deepEqual(switches.toasts, []);
+  }
+});
+
+test("the pause's log line comes with what the posts with no button hold in their title, in Facebook's type names and nothing of the post's", () => {
+  const switches = startSwitches();
+  const elsewhere = { content: { story: { follow: { __typename: 'CometFeedStoryFollowButtonStrategy' } } } };
+  let n = 0;
+  for (; n < 4; n++) switches.run(answerOf([suggestedWith(n, actorTitle(null), elsewhere)]));
+  for (; n < GUARD_MIN; n++) switches.run(answerOf([suggestedWith(n, actorTitle({ __typename: 'CometFeedStoryBoostPostInlineHeaderStrategy' }))]));
+  assert.deepEqual(switches.warnings.filter((message) => message.includes('paused')), ["Data row suggested category of Hide suggested posts read 12 suggested posts on this page and 12 had no Follow or Join button, so it's paused here"]);
+  assert.deepEqual(switches.details, ['Their titles hold: CometFeedStoryBoostPostInlineHeaderStrategy+CometFeedStoryTitleWithActorStrategy+User (8), CometFeedStoryTitleWithActorStrategy+User with a Follow or Join type outside the title (4)']);
 });
 
 // A story posted a month before the capture, which Hide old posts at 3 days takes.

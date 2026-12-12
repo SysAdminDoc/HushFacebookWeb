@@ -97,11 +97,78 @@ test('in page mode the data rule is added, scoped to the feeds', () => {
   // The runaway guard's counting rule comes first, since no guarded switch asked for it before.
   assert.deepEqual(rules.map((rule) => rule.id), ['feedGuard', 'hideSuggestedPosts', 'hideSuggestedPosts-own-groups']);
   assert.deepEqual(rules[1].markers.sort(), [
-    '"CometFeedStoryFollowButtonStrategy"', '"ENGAGEMENT"', '"ENGAGEMENT_QP"', '"GroupJoinForumAction"', '"GroupsYouShouldJoinFeedUnit"',
-    '"cat_sensitive":{"enc":"',
+    '"CometFeedStoryFollowButtonStrategy"', '"ENGAGEMENT"', '"ENGAGEMENT_QP"', '"GroupJoinForumAction"', '"GroupJoinGroupAction"', '"GroupJoinLOVAction"',
+    '"GroupsYouShouldJoinFeedUnit"', '"cat_sensitive":{"enc":"',
   ]);
   assert.equal(rules[2].observe, true, 'the groups rule only reads');
-  assert.deepEqual(rules[2].markers, ['"GroupJoinForumAction"']);
+  assert.deepEqual(rules[2].markers, ['"GroupJoinForumAction"', '"GroupJoinGroupAction"', '"GroupJoinLOVAction"']);
+});
+
+// The header as Facebook drew it on 2026-12-12, the same in seven languages: the button in a span
+// of its own after a span holding a hidden " · ", and a verified badge that is a button as well.
+const DOT = '<span><span>&nbsp;</span><span aria-hidden="true"> · </span></span>';
+const BADGE = '<div role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="Verified account"><svg></svg></div>';
+const drawn = (n, { link = `/author${n}`, label = '', badge = false, dot = true } = {}) => `
+  <div class="row"><div aria-posinset="${n}">
+    <h4><span><a href="${link}">Author ${n}</a>${badge ? BADGE : ''}${label ? `<span>${dot ? DOT : ''}<span><div role="button" tabindex="0"><span>${label}</span></div></span></span>` : ''}</span></h4>
+    <a href="/author${n}/posts/pfbid0P${n}">2h</a>
+    <div data-ad-rendering-role="story_message">Text ${n}</div>
+  </div></div>`;
+const inLanguage = (lang, html) => {
+  const win = page(html);
+  win.document.documentElement.lang = lang;
+  return win;
+};
+// Hide suggested posts started on a page, with what it hid.
+const started = (win) => {
+  const doc = win.document;
+  const posts = createPostTracker({ doc });
+  const hider = createHider({ doc, posts });
+  const diagnostics = createDiagnostics();
+  hideSuggestedPosts.setup({
+    net: null, router: { current: () => parseRoute(win.location.href) }, posts, hider, diagnostics,
+    settings: { subscribe() {} }, enabled: () => true,
+  });
+  return {
+    posts,
+    hidden: () => [...doc.querySelectorAll('[aria-posinset]')].map((p) => hider.isHidden(p)),
+    counted: () => Object.fromEntries(diagnostics.rows().map(({ label, value }) => [label, value]))['Suggested posts hidden on the page'],
+  };
+};
+
+// #22: the page check only knew the English words.
+test('the Follow and Join words seen live in six more languages name the button on a page in that language', async () => {
+  const WORDS = { pl: ['Obserwuj', 'Dołącz'], es: ['Seguir', 'Unirte'], fr: ['Suivre', 'Rejoindre'], de: ['Folgen', 'Beitreten'], pt: ['Seguir', 'Participar'], it: ['Segui', 'Iscriviti'] };
+  for (const [lang, [follow, join]] of Object.entries(WORDS)) {
+    const win = inLanguage(lang, drawn(1, { label: follow, badge: true }) + drawn(2, { label: join, link: '/groups/123/' }) + drawn(3, { badge: true }));
+    assert.deepEqual([...win.document.querySelectorAll('[aria-posinset]')].map((p) => suggestionButton(p)), ['Follow', 'Join', null], lang);
+    const run = started(win);
+    assert.deepEqual(run.hidden(), [true, true, false], lang);
+    assert.equal(run.counted(), 'Follow 1, Join 1', lang);
+    run.posts.stop();
+  }
+  await tick();
+});
+
+test("in a language with no words here the button after the hidden dot counts: Join after a group's name, Follow once two authors' posts carry the same word", async () => {
+  const win = inLanguage('tr', drawn(1, { label: 'Takip Et', badge: true }) + drawn(2, { label: 'Katıl', link: '/groups/123/' }) + drawn(3, { badge: true })
+    + drawn(4, { label: 'Öne Çıkar', link: '/mypage' }) + drawn(5, { label: 'Öne Çıkar', link: '/mypage?__cft__[0]=x' }) + drawn(6, { label: 'Takip Et', dot: false }));
+  const run = started(win);
+  assert.deepEqual(run.hidden(), [false, true, false, false, false, false], "one author's word could be a button of their own");
+  win.document.querySelector('.feed').insertAdjacentHTML('beforeend', drawn(7, { label: 'Takip Et' }));
+  await tick(20);
+  assert.deepEqual(run.hidden(), [true, true, false, false, false, false, true], 'the first post goes with the second, a button with no dot before it never does');
+  assert.equal(run.counted(), 'Join 1, Follow 2');
+  run.posts.stop();
+  await tick();
+});
+
+test('on an English page only the words count, so Following after the dot on two posts stays', async () => {
+  const win = inLanguage('en', drawn(1, { label: 'Following' }) + drawn(2, { label: 'Following' }) + drawn(3, { label: 'Follow' }) + drawn(4, { label: 'Members', link: '/groups/123/' }));
+  const run = started(win);
+  assert.deepEqual(run.hidden(), [false, false, true, false]);
+  run.posts.stop();
+  await tick();
 });
 
 // A story from a group with a Join action in its title, Facebook's category hashed from its

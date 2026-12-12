@@ -623,6 +623,31 @@ test('a post Facebook files as ORGANIC keeps its Join button, and its group is r
   assert.equal(groupInHref(undefined), null);
 });
 
+// Facebook's own code (read 2026-12-12) draws the Join button for three join actions and has a
+// fourth for a group you're already in. The captured Home stories only ever carried
+// GroupJoinForumAction, and a captured group suggestions row held GroupJoinGroupAction as well.
+const joinWith = (typename, group = '123') => ({ ...joinTitle, if_viewer_can_join_group: { join_action: { __typename: typename, group: { id: group } } } });
+
+test("every join action Facebook draws a Join button for marks a group suggestion, and the one for a group you're in doesn't", () => {
+  for (const typename of ['GroupJoinForumAction', 'GroupJoinGroupAction', 'GroupJoinLOVAction']) {
+    assert.equal(adMarkerFor(titled('g', joinWith(typename)))?.id, 'group_join', typename);
+    assert.deepEqual([...joinGroups(titled('g', joinWith(typename)).node)], ['123'], typename);
+    const own = () => categorized('own', 'ORGANIC', '701', { comet_sections: { context_layout: { story: { comet_sections: { title: joinWith(typename) } } } } });
+    assert.equal(adMarkerFor(own()), null, `${typename} from a group you're in`);
+    assert.deepEqual(ownGroupPosts({ data: { viewer: { news_feed: { edges: [own()] } } } }).map((groups) => [...groups]), [['123']], typename);
+    assert.ok(markersFor('hideSuggestedPosts').text.includes(`"${typename}"`), `${typename} lets an answer past the prefilter`);
+  }
+  assert.equal(adMarkerFor(titled('g', joinWith('GroupJoinedGroupAction'))), null);
+  assert.deepEqual([...joinGroups(titled('g', joinWith('GroupJoinedGroupAction')).node)], []);
+});
+
+test("the Follow section of a post with several authors takes no post out by itself, nor does a Page's own Boost button", () => {
+  const section = (typename) => ({ ...followTitle, story: { comet_sections: { follow_button: { __typename: typename } } } });
+  assert.equal(adMarkerFor(titled('f', section('CometFeedStoryFollowButtonStrategy')))?.id, 'follow_button');
+  assert.equal(adMarkerFor(titled('c', section('CometFeedStoryCollabFollowButtonStrategy'))), null);
+  assert.equal(adMarkerFor(titled('b', section('CometFeedStoryBoostPostInlineHeaderStrategy'))), null);
+});
+
 test('the own groups rule only reads, and only on Home and the groups feed', () => {
   const seen = [];
   const route = { current: parseRoute('https://www.facebook.com/') };
