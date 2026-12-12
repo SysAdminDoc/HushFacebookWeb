@@ -125,7 +125,11 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
   });
   const searchField = h('div', { class: 'search-field' }, navigationIcon('search'), search);
   const pauseState = h('span', { class: 'power-state', id: 'hfw-power-state' });
-  const saveState = h('span', { class: 'save-state', role: 'status', dataset: { key: 'save-state', state: preferenceSave.state } });
+  // The save line changes twice on every switch flip ("Saving changes..." and back), so it's no
+  // live region: a screen reader would read both after the switch says its own state. A failed
+  // save is spoken through saveAlert, which holds words only while saving fails.
+  const saveState = h('span', { class: 'save-state', dataset: { key: 'save-state', state: preferenceSave.state } });
+  const saveAlert = h('span', { class: 'visually-hidden', role: 'status', dataset: { key: 'save-alert' } });
   // One live region for the life of the panel. The visible count is redrawn on every key, so
   // only this one speaks, and only once the count has held still for a moment.
   const searchStatus = h('p', { class: 'visually-hidden', role: 'status', dataset: { key: 'search-status' } });
@@ -155,6 +159,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     h('div', { class: 'body' }, nav, main),
     h('footer', null,
       saveState,
+      saveAlert,
       h('span', { class: 'footer-version', text: `HushFacebook Web v${environment.version}` })),
     searchStatus,
   );
@@ -384,8 +389,8 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     launcherSpot.update();
   }
 
-  // A live region, so it's only written when what it says changes: writing the same words again
-  // can read them out again, and every change from any tab comes through here.
+  // Each line is only written when what it says changes: writing the same words into the live
+  // region can read them out again, and every change from any tab comes through here.
   function refreshSaveState() {
     const reloaded = extensionReloaded(environment.storage);
     const state = reloaded ? 'error' : preferenceSave.state;
@@ -398,6 +403,8 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
           : 'Changes apply as you go.');
     if (saveState.dataset.state !== state) saveState.dataset.state = state;
     if (saveState.textContent !== text) saveState.textContent = text;
+    const spoken = state === 'error' ? text : '';
+    if (saveAlert.textContent !== spoken) saveAlert.textContent = spoken;
   }
 
   // ---- actions ----

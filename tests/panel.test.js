@@ -1440,7 +1440,7 @@ test('the search count is spoken once it settles, from one live region, without 
   mock.timers.tick(599);
   assert.equal(status.textContent, '', 'nothing while typing goes on');
   assert.match(shadow.querySelector('.search-count').textContent, /^1 setting matches\.$/, 'the visible count keeps up');
-  assert.deepEqual([...shadow.querySelectorAll('[role="status"]')].map((node) => node.dataset.key), ['save-state', 'search-status'], 'nothing inside the redrawn page is a live region');
+  assert.deepEqual([...shadow.querySelectorAll('[role="status"]')].map((node) => node.dataset.key), ['save-alert', 'search-status'], 'nothing inside the redrawn page is a live region');
   mock.timers.tick(1);
   assert.equal(status.textContent, '1 setting matches.');
   settings.set('quiet', true);
@@ -2270,8 +2270,48 @@ test('an extension save shows pending state, keeps a rejected draft and commits 
   assert.equal(shadow.querySelector('[data-key="save-state"]').textContent, 'Changes apply as you go.');
 });
 
-// The save line is a live region, and writing it again can read it out again even when the
-// words are the same. Every change from this tab or another one redraws the panel.
+// A screen reader reads a live region out each time its words change. The save line changes
+// twice on every switch flip ("Saving changes..." and back), on top of the switch saying its own
+// state, so only a failed save is spoken.
+test('only a failed save is read out: saving and saved stay quiet, and the failure is spoken once', async () => {
+  const mutations = [];
+  const data = new Map();
+  const storage = {
+    kind: 'extension',
+    get: (key, fallback) => (data.has(key) ? structuredClone(data.get(key)) : fallback),
+    set: (key, value) => void data.set(key, structuredClone(value)),
+    remove: (key) => void data.delete(key),
+    mutate(key, mutation) {
+      return new Promise((resolve, reject) => mutations.push({
+        accept() { const next = applyObjectMutation(data.get(key), mutation); data.set(key, structuredClone(next)); resolve(structuredClone(next)); },
+        reject,
+      }));
+    },
+    onChange() {},
+  };
+  const { win, shadow, panel } = setup({ storage, migrations: [] });
+  panel.open('general');
+  const line = shadow.querySelector('[data-key="save-state"]');
+  const spoken = () => [...shadow.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].map((region) => region.textContent).filter(Boolean);
+  assert.ok(!line.closest('[role="status"], [role="alert"], [aria-live]'), 'the save line itself is no live region');
+  const input = shadow.querySelector('[data-key="ui.hiddenNote"]');
+  input.value = 'true';
+  input.dispatchEvent(new win.Event('change'));
+  assert.equal(line.textContent, 'Saving changes...');
+  assert.deepEqual(spoken(), [], 'nothing read out while it saves');
+  mutations[0].reject(new Error('Extension context disconnected'));
+  await tick();
+  assert.deepEqual(spoken(), ["Changes couldn't be saved. Open General to retry."]);
+  shadow.querySelector('[data-key="settings:retry"]').click();
+  mutations[1].accept();
+  await tick();
+  assert.equal(line.textContent, 'Changes apply as you go.');
+  assert.deepEqual(spoken(), [], 'and nothing once it saved');
+});
+
+// The save line and the live region beside it are only written when their words change, since
+// rewriting a live region can read it out again. Every change from this tab or another one
+// redraws the panel.
 test("the save line is left alone when a change doesn't change what it says", async () => {
   const { win, shadow, panel, settings } = setup();
   panel.open('general');
