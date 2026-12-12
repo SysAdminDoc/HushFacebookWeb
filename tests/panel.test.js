@@ -149,6 +149,20 @@ test("Overview's list of reasons is joined the way the language joins a list (#6
   assert.ok(!reasons.includes(', '), `no English comma: ${reasons}`);
 });
 
+test("Overview's heading over the page tiles means settings pages in every language, never Facebook's Pages (#23)", (t2) => {
+  t2.after(() => setLanguage('en'));
+  const { shadow, panel, settings } = setup({ features: allFeatures });
+  const heading = () => shadow.querySelector('[data-group="pages"] .group-title').textContent;
+  panel.open('overview');
+  assert.equal(heading(), 'Settings pages');
+  for (const [language, words] of [['zh-TW', '設定頁面'], ['ru', 'Страницы настроек'], ['ar', 'صفحات الإعدادات']]) {
+    settings.set('ui.language', language);
+    panel.open('overview');
+    assert.equal(heading(), words, language);
+    assert.notEqual(heading(), t('Pages'), `${language}: the Following feed's Pages choice keeps its own words`);
+  }
+});
+
 test('with only posts taken out of the data, Overview leads with that count', async () => {
   const { shadow, panel, diagnostics } = setup();
   const lines = () => [...shadow.querySelectorAll('[data-key="overview-hidden"] :is(.title, .desc)')].map((line) => line.textContent);

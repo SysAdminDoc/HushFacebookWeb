@@ -484,7 +484,9 @@ export function createPages(panel, panelActions) {
       attention.length ? groupBlock('overview-attention', null, attention.map((row) => row.render())) : null,
       groupBlock('overview-hidden', null, [hiddenCard()]),
       groupBlock('quick-setups', t('Quick setups'), [setupTiles()], { description: t(QUICK_SETUPS_NOTE), tiles: true }),
-      groupBlock('pages', t('Pages'), featurePages.map(pageTile), { tiles: true }),
+      // Not 'Pages': that phrase is Facebook's Pages in the Following feed choice, and a
+      // translation can only give it one meaning.
+      groupBlock('pages', t('Settings pages'), featurePages.map(pageTile), { tiles: true }),
     ].filter(Boolean);
   }
 
