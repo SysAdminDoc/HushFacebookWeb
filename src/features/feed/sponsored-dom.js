@@ -43,7 +43,6 @@
 import { CANDIDATE_SELECTOR } from '../../core/dom/posts.js';
 import { hasBox, isHidden, normalizeText, ownText, visibleText } from '../../core/dom/visible-text.js';
 
-// English first. A table per language comes later.
 const AD_LABELS = new Map([
   ['ad', 'Ad'],
   ['advertiser link', 'Ad'],
@@ -51,10 +50,28 @@ const AD_LABELS = new Map([
   ['paid partnership', 'Ad'],
   ['sponsored', 'Sponsored'],
 ]);
+// The label on an ad by the page's language, the first part of <html lang>, each read on a live
+// ad on 2026-12-12 with the account in that language. A page counts its own language's label
+// and the English ones, never another language's.
+const AD_LABELS_BY_LANGUAGE = new Map([
+  ['pl', 'sponsorowane'],
+  ['es', 'publicidad'],
+  ['fr', 'sponsorisé'],
+  ['de', 'anzeige'],
+  ['pt', 'patrocinado'],
+  ['it', 'sponsorizzato'],
+]);
+const ONE_LANGUAGE_ONLY = new Set(AD_LABELS_BY_LANGUAGE.values());
+for (const label of ONE_LANGUAGE_ONLY) AD_LABELS.set(label, 'Sponsored');
 
-export function adLabel(value) {
-  const key = normalizeText(value).replace(/^[·•]\s*/, '').replace(/\s*[·•]$/, '').toLowerCase();
-  return AD_LABELS.has(key) ? key : null;
+const languageOf = (lang) => String(lang ?? '').toLowerCase().split(/[-_]/)[0];
+export const pageLanguage = (doc) => doc?.documentElement?.lang ?? '';
+
+// The label value reads as on a page in lang (English when it's left out), or null.
+export function adLabel(value, lang) {
+  const key = normalizeText(value).replace(/^[·•]\s*/, '').replace(/\s*[·•]$/, '').toLowerCase().normalize('NFC');
+  if (!AD_LABELS.has(key)) return null;
+  return ONE_LANGUAGE_ONLY.has(key) && AD_LABELS_BY_LANGUAGE.get(languageOf(lang)) !== key ? null : key;
 }
 
 const HEADER_EXCLUSIONS = [
@@ -155,9 +172,9 @@ function isScrambled(element) {
     || [...element.children].some((child) => /(?:^|;)\s*order\s*:/i.test(child.getAttribute('style') ?? ''));
 }
 
-function decodeGlyphs(container, layout, memo) {
+function decodeGlyphs(container, layout, memo, lang) {
   const accept = (leaf) => !leaf.closest(NOT_A_LABEL);
-  return glyphStrings(glyphRecords(container, { layout, accept, memo })).map(adLabel).find(Boolean) ?? null;
+  return glyphStrings(glyphRecords(container, { layout, accept, memo })).map((value) => adLabel(value, lang)).find(Boolean) ?? null;
 }
 
 // The header's <use href="#a"> can point at <svg id="a"><use href="#b"></svg>, then the next
@@ -196,9 +213,9 @@ function referencedTexts(use, doc, labelCache) {
   return values;
 }
 
-function readsAsLabel(element) {
+function readsAsLabel(element, lang) {
   const values = [element.getAttribute('aria-label'), element.getAttribute('title'), element.innerText, element.textContent];
-  return values.map(adLabel).find(Boolean) ?? null;
+  return values.map((value) => adLabel(value, lang)).find(Boolean) ?? null;
 }
 
 // facebook.com/ads/about, straight or through l.facebook.com/l.php?u=.
@@ -229,6 +246,7 @@ function isGroupLink(href) {
 // all it found was an ad button nothing else backs up, or null.
 export function readAdSignals(post, { labelCache } = {}) {
   const doc = post.ownerDocument;
+  const lang = pageLanguage(doc);
   const layout = hasBox(post.getBoundingClientRect());
   const inHeader = headerTest(post);
   // Every element's own hidden or shown, read once for the whole pass (see isHidden).
@@ -249,7 +267,7 @@ export function readAdSignals(post, { labelCache } = {}) {
     const values = [ownText(element), element.children.length ? visibleText(element, headerText, memo) : element.textContent];
     for (const value of values) {
       const text = normalizeText(value);
-      if (text && text.length <= MAX_LABEL && adLabel(text)) return found('header label', adLabel(text));
+      if (text && text.length <= MAX_LABEL && adLabel(text, lang)) return found('header label', adLabel(text, lang));
     }
   }
 
@@ -259,8 +277,8 @@ export function readAdSignals(post, { labelCache } = {}) {
       const target = id && doc.getElementById(id);
       if (namesSomeone(target)) continue;
       const label = target
-        ? readsAsLabel(target) ?? (isScrambled(target) ? decodeGlyphs(target, layout, memo) : null)
-        : adLabel(labelCache?.get(id));
+        ? readsAsLabel(target, lang) ?? (isScrambled(target) ? decodeGlyphs(target, layout, memo, lang) : null)
+        : adLabel(labelCache?.get(id), lang);
       if (label) return found('labelledby', label);
     }
   }
@@ -269,13 +287,13 @@ export function readAdSignals(post, { labelCache } = {}) {
     if (!inHeader(svg)) continue;
     const values = [...svg.querySelectorAll('text')].map((text) => text.textContent);
     for (const use of svg.querySelectorAll('use')) values.push(...referencedTexts(use, doc, labelCache));
-    const label = values.map(adLabel).find(Boolean);
+    const label = values.map((value) => adLabel(value, lang)).find(Boolean);
     if (label) return found('svg', label);
   }
 
   for (const element of [...post.querySelectorAll('span, div')].slice(0, 260)) {
     if (!inHeader(element) || within(element, post, NOT_A_LABEL) || !isScrambled(element) || isHidden(element, post, memo)) continue;
-    const label = decodeGlyphs(element, layout, memo);
+    const label = decodeGlyphs(element, layout, memo, lang);
     if (label) return found('glyph order', label);
   }
 

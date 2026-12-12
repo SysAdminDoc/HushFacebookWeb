@@ -17,7 +17,7 @@ import { whenRootReady } from '../../core/env.js';
 import { normalizeText } from '../../core/dom/visible-text.js';
 import { parseRoute } from '../../core/route.js';
 import { sideColumns } from '../appearance/wider-feed.js';
-import { adLabel } from './sponsored-dom.js';
+import { adLabel, pageLanguage } from './sponsored-dom.js';
 
 export const COLUMN_AD_MARK = 'data-hfw-column-ad';
 export const COLUMN_AD_CSS = `[${COLUMN_AD_MARK}] { display: none !important; }`;
@@ -69,7 +69,7 @@ export function columnAdBoxes(doc) {
   const boxes = [];
   for (const column of doc.querySelectorAll(COLUMN)) {
     for (const heading of column.querySelectorAll(HEADING)) {
-      if (!adLabel(heading.textContent)) continue;
+      if (!adLabel(heading.textContent, pageLanguage(doc))) continue;
       let box = heading;
       for (let parent = box.parentElement; parent && parent !== column; parent = parent.parentElement) {
         if (holdsAnotherHeading(parent, heading) || linksPastAds(parent)) break;

@@ -193,6 +193,31 @@ test('svg: a <use> chain is followed to the <text> it ends in', async () => {
   cache.stop();
 });
 
+// The label Facebook drew on ads on 2026-12-12 with the account in each language, and the
+// <html lang> it set.
+const LABELS = { pl: 'Sponsorowane', es: 'Publicidad', fr: 'Sponsorisé', de: 'Anzeige', pt: 'Patrocinado', it: 'Sponsorizzato' };
+
+for (const [lang, label] of Object.entries(LABELS)) {
+  test(`the ${lang} ad label: ${label} is an ad on a page in that language, exactly and nowhere else`, () => {
+    assert.equal(adLabel(label, lang), label.toLowerCase());
+    assert.equal(adLabel(`${label} ·`, `${lang}-XX`), label.toLowerCase(), 'a region after the language');
+    assert.equal(adLabel(label), null, 'not on an English page');
+    assert.equal(adLabel(label, 'tr'), null, "nor in a language that isn't its own");
+    assert.equal(adLabel(`${label} x`, lang), null);
+    assert.ok(adLabel('Sponsored', lang), 'the English labels still count there');
+    const win = page(post({ byline: `<span>${label}</span> · <span>Public</span>`, extra: CTA }));
+    assert.deepEqual(read(win), { adButton: true }, 'the page says no language, so it reads as English');
+    win.document.documentElement.lang = lang;
+    assert.deepEqual(read(win), { signal: 'header label', label: 'Sponsored', corroborated: true });
+    // As drawn on Home: the header's <use> chain ends in the label.
+    const drawn = page(post({ byline: CHAINED, extra: CTA }));
+    drawn.document.body.insertAdjacentHTML('beforeend', chain(LINKS, label));
+    assert.equal(read(drawn).signal, undefined, 'unread until the page says its language');
+    drawn.document.documentElement.lang = lang;
+    assert.deepEqual(read(drawn), { signal: 'svg', label: 'Sponsored', corroborated: true });
+  });
+}
+
 test('svg: a <use> chain that loops or never ends is given up on', () => {
   const loop = page(post({ byline: CHAINED }));
   loop.document.body.insertAdjacentHTML('beforeend', '<svg id="wl1"><use href="#wl2"></use></svg><svg id="wl2"><use href="#wl1"></use></svg>');
