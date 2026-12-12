@@ -15,7 +15,11 @@
 // Same reach as Default comment order: a post's own page, a photo's page and a post opened
 // over the feed. A reply button is found by the curved arrow Facebook draws in front of its
 // words, which is the same in every language (live 2026-10-11: div[role=button] outside the
-// comment, holding a span with that svg and a span of text), or by its English words.
+// comment, holding a span with that svg and a span of text), or by its English words. Under a
+// reply Facebook draws the next one's button without the arrow (live in Italian 2026-12-12,
+// "Visualizza 2 risposte" in a bare span), so the wording of each arrow button seen, with its
+// count taken out, is kept, and a button outside the comments that says the same with another
+// count is a reply button too.
 //
 // Facebook also folds comments it ranks low behind "View hidden comments" (seen live
 // 2026-12-08 on posts that offer no All comments): the same kind of button, with a crossed-out
@@ -38,13 +42,18 @@ const RETRY_ROUNDS = 3;
 // "View more replies" carries no count in any language, unlike "View 3 replies". Counts can come
 // in a language's own digits (Persian, Arabic, Bengali), so any digit counts.
 const morePages = (text) => !/\p{Nd}/u.test(text);
+// A reply button's words with the count taken out, "1.234" and "12 345" included (\s
+// takes the no-break spaces some languages group digits with).
+export const wordingOf = (text) => text.replace(/\p{Nd}+(?:[.,\s]\p{Nd}+)*/gu, '#');
+const WORDINGS_KEPT = 24;
 
 // A button with words, outside any comment, drawn with the icon.
 const drawnWith = (button, text, icon) => Boolean(text) && !button.closest('[role="article"]')
   && Boolean(button.querySelector('svg path')?.getAttribute('d')?.startsWith(icon));
 
-export function isReplyButton(button, text) {
-  return REPLY_BUTTON.test(text) || drawnWith(button, text, REPLY_ICON);
+export function isReplyButton(button, text, wordings) {
+  return REPLY_BUTTON.test(text) || drawnWith(button, text, REPLY_ICON)
+    || (Boolean(wordings?.has(wordingOf(text))) && Boolean(text) && !button.closest('[role="article"]'));
 }
 
 export function isHiddenFold(button, text) {
@@ -55,6 +64,9 @@ export function createReplyExpander({ doc, win = globalThis, inPage, enabled, on
   // Both by the address the dialog or page shows.
   const clicked = new WeakMap(); // button -> Map(address -> { text, times, round })
   const spentIn = new WeakMap(); // dialog or body -> Map(address -> clicks)
+  // Arrow buttons' wordings, kept across posts: by the time a reused dialog shows the next
+  // post, its arrow buttons may be gone already.
+  const wordings = new Set();
   let idle = 0;
   let timer = null;
   let rounds = 0;
@@ -82,10 +94,13 @@ export function createReplyExpander({ doc, win = globalThis, inPage, enabled, on
     const found = new Map();
     for (const scope of scopes) {
       if (spent(scope) >= maxClicks) continue;
-      for (const button of scope.querySelectorAll('[role="button"]')) {
+      const buttons = [...scope.querySelectorAll('[role="button"]')].map((button) => [button, normalizeText(button.textContent)]);
+      for (const [button, text] of buttons) {
+        if (wordings.size < WORDINGS_KEPT && drawnWith(button, text, REPLY_ICON)) wordings.add(wordingOf(text));
+      }
+      for (const [button, text] of buttons) {
         if (found.has(button)) continue;
-        const text = normalizeText(button.textContent);
-        if (isReplyButton(button, text) ? ready(button, text) : isHiddenFold(button, text) && ready(button, text, true)) found.set(button, scope);
+        if (isReplyButton(button, text, wordings) ? ready(button, text) : isHiddenFold(button, text) && ready(button, text, true)) found.set(button, scope);
       }
     }
     return [...found];

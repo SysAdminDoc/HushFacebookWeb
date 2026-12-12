@@ -481,6 +481,60 @@ test('reply buttons in any language are found by the reply arrow, and only outsi
   expander.stop();
 });
 
+// Under a reply, Facebook draws the next reply button with no arrow (live in Italian on
+// 2026-12-12): the words in a span, nothing else, outside the comments.
+const bareButton = (words) => `<div role="button" tabindex="0"><span><span dir="auto">${words}</span></span></div>`;
+
+test("replies to replies open in any language: a button that words its count like the page's arrow buttons", async () => {
+  const win = page(`<div role="dialog">
+    <div role="article" aria-label="Commento di Pat Example"></div>
+    <div class="thread-a">${arrowButton('Visualizza 3 risposte')}</div>
+    <div role="article" aria-label="Commento di Sam Example"></div>
+    <div class="thread-b">${arrowButton('Visualizza 1 risposta')}</div>
+    <div>${bareButton('Visualizza altri commenti')}</div>
+    <div role="article" aria-label="Risposta di Lee Example">${bareButton('Visualizza 9 risposte')}</div></div>`);
+  const doc = win.document;
+  const clicked = [];
+  const listen = (button) => button.addEventListener('click', () => clicked.push(button.textContent));
+  // Opening a thread swaps its arrow button for the replies, and under them a bare button for theirs.
+  const opens = { 'Visualizza 3 risposte': 'Visualizza 2 risposte', 'Visualizza 1 risposta': 'Visualizza 1 risposta' };
+  for (const button of doc.querySelectorAll('[role="button"]')) {
+    listen(button);
+    const next = opens[button.textContent];
+    if (next) {
+      button.addEventListener('click', () => {
+        const holder = button.parentElement;
+        holder.innerHTML = `<div role="article" aria-label="Risposta di Kim Example"></div>${bareButton(next)}`;
+        listen(holder.querySelector('[role="button"]'));
+      });
+    }
+  }
+  const expander = createReplyExpander({ doc, win: globalThis, inPage: () => false, enabled: () => true, delay: 5, idleLimit: 20 });
+  expander.wake();
+  await wait(200);
+  expander.stop();
+  assert.deepEqual(clicked.sort(), ['Visualizza 1 risposta', 'Visualizza 1 risposta', 'Visualizza 2 risposte', 'Visualizza 3 risposte'],
+    'each thread and the one under it once, never the comments button or a button inside a comment');
+  assert.equal(doc.querySelectorAll('.thread-a [role="button"], .thread-b [role="button"]').length, 2, 'both bare buttons were drawn');
+});
+
+test('wording learned on one post still opens replies to replies on the next', async () => {
+  const win = page(`<div role="dialog"><div>${arrowButton('Visualizza 4 risposte')}</div></div>`);
+  const doc = win.document;
+  const clicked = [];
+  const expander = createReplyExpander({ doc, win: globalThis, inPage: () => false, enabled: () => true, delay: 5, idleLimit: 20 });
+  doc.querySelector('[role="button"]').addEventListener('click', () => clicked.push('first post'));
+  expander.wake();
+  await wait(60);
+  // Facebook reuses the dialog for the next post, whose first threads are already open.
+  doc.querySelector('[role="dialog"]').innerHTML = `<div role="article" aria-label="Risposta di Kim Example"></div><div>${bareButton('Visualizza 12 risposte')}</div>`;
+  doc.querySelector('[role="button"]').addEventListener('click', () => clicked.push('next post'));
+  expander.wake();
+  await wait(100);
+  expander.stop();
+  assert.deepEqual(clicked, ['first post', 'next post']);
+});
+
 // Facebook's fold for comments it ranks low, drawn live 2026-12-08: a button outside any comment
 // with a crossed-out eye in front of its words.
 const foldButton = (words) => `<div role="button" tabindex="0"><span><svg viewBox="0 0 16 16"><path d="M2.28 1.22a.75.75 0 0 0-1.06 1.06l12.5 12.5"></path></svg></span><span>${words}</span></div>`;
