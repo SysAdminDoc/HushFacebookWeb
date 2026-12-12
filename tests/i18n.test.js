@@ -1,4 +1,4 @@
-// The script's words in the chosen language: English as the key and fallback, Russian, Arabic,
+// The script's words in the chosen language: English as the key and fallback, Russian, Arabic, Traditional Chinese,
 // and the two test layouts that stand in for languages that aren't here yet.
 
 import assert from 'node:assert/strict';
@@ -17,12 +17,33 @@ const words = (text) => [...new Set([...text.matchAll(/\{(\w+)\}/g)].map(([, nam
 test('Russian is offered right after English, under its own name', () => {
   const { value, label, lang, dir, test: isTest } = LANGUAGES[1];
   assert.deepEqual({ value, label, lang, dir, isTest }, { value: 'ru', label: 'Русский', lang: 'ru', dir: 'ltr', isTest: undefined });
-  assert.deepEqual(LANGUAGES.map((entry) => entry.value), ['en', 'ru', 'ar', 'long-test', 'rtl-test']);
+  assert.deepEqual(LANGUAGES.map((entry) => entry.value), ['en', 'ru', 'ar', 'zh-TW', 'long-test', 'rtl-test']);
 });
 
 test('Arabic is offered after Russian, under its own name, right to left', () => {
   const { value, label, lang, dir, test: isTest } = LANGUAGES[2];
   assert.deepEqual({ value, label, lang, dir, isTest }, { value: 'ar', label: 'العربية', lang: 'ar', dir: 'rtl', isTest: undefined });
+});
+
+test('Traditional Chinese keeps the template order and placeholders and uses only the other plural form', () => {
+  const chinese = catalog('zh-TW');
+  assert.deepEqual(Object.keys(chinese), Object.keys(template));
+  for (const [key, source] of Object.entries(template)) {
+    const shown = chinese[key];
+    const isPlural = typeof source !== 'string';
+    if (isPlural) assert.deepEqual(Object.keys(shown), ['other'], key);
+    const text = isPlural ? shown.other : shown;
+    assert.equal(typeof text, 'string', key);
+    assert.ok(text.trim(), key);
+    assert.deepEqual(words(text), words(isPlural ? source.other : source), key);
+  }
+});
+
+test('Traditional Chinese uses the same wording for one and many settings', () => {
+  setLanguage('zh-TW');
+  for (const count of [0, 1, 3]) {
+    assert.equal(plural(count, '{count} setting changed', '{count} settings changed'), `已變更 ${count} 項設定`);
+  }
 });
 
 test('the Russian catalog has every phrase the template has, in its order, and nothing else', () => {
