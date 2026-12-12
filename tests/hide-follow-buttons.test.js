@@ -43,6 +43,24 @@ test('any language: the rest of the label only has to be a name the post shows',
   assert.equal(labelName(win.document.querySelector('[aria-label^="Seguir"]')), 'a cynthia ravinski');
 });
 
+// Live 2026-12-12, in English and six more languages: the button carries no label any more and
+// sits in a span of its own after the dot's, in the heading (h4 for the post's own header, h5 for
+// a shared post's).
+const bare = (verb) => `<span dir="auto"><span><span>&nbsp;</span><span aria-hidden="true"> · </span></span><span><div role="button" tabindex="0"><span>${verb}</span></div></span></span>`;
+const BADGE = '<div role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="Verified account"></div>';
+
+test('a Follow or Join with no label goes by where it sits: after the dot, in a heading that links the name', () => {
+  const win = page(`<div aria-posinset="1"><h4><span><a href="/cynthia">Cynthia Ravinski</a>${BADGE}${bare('Obserwuj')}</span></h4>
+      <div><h5><span><a href="/groups/venice">Venice Beach Florida</a></span>${bare('Dołącz')}</h5></div>
+      <div><span><a href="/x">Someone Else</a></span>${bare('More')}</div></div>
+    <h4><a href="/y">Yet Another</a>${bare('Follow')}</h4>
+    <div aria-posinset="2"><h4>${bare('Follow')}</h4></div>
+    <div aria-posinset="3"><h4><a href="/z">Zed Page</a><span><span><span aria-hidden="true"> · </span></span><span><div role="button" tabindex="0" aria-haspopup="menu"><span>More</span></div></span></span></h4></div>`);
+  assert.equal(markFollowButtons(win.document), 2);
+  assert.deepEqual(marked(win.document), ['Obserwuj', 'Dołącz'], 'not outside a heading, outside a post, in a heading with no name, or a button that opens something');
+  assert.ok(win.document.querySelector(`[${MARK}]`).textContent.includes('·'), 'the dot goes with it');
+});
+
 test('other dotted buttons, the name itself and buttons outside posts stay', () => {
   const win = page(`${post(dotted('More', 'More options for in'), dotted('Like', 'Like'))}
     <footer><a href="/privacy">Privacy</a>${dotted('More', 'More footer links')}</footer>
@@ -150,6 +168,11 @@ test("a post header's Follow is left to the posts choice, and a header the posts
   assert.deepEqual(markPageButtons(win.document), { post: 0, friend: 0, follow: 0, subscribe: 0 });
   markFollowButtons(win.document);
   assert.deepEqual(markPageButtons(win.document), { post: 1, friend: 0, follow: 0, subscribe: 0 });
+  // The 2026-12-12 header, on a post opened by itself (an article, with no place in a feed).
+  const opened = page(`<div role="article"><h4><span><a href="/cynthia">Cynthia Ravinski</a>${bare('Follow')}</span></h4><div>Text</div></div>`);
+  assert.deepEqual(markPageButtons(opened.document), { post: 0, friend: 0, follow: 0, subscribe: 0 }, 'with the posts choice off it stays');
+  markFollowButtons(opened.document);
+  assert.deepEqual(markPageButtons(opened.document), { post: 1, friend: 0, follow: 0, subscribe: 0 });
 });
 
 test('each choice hides its own kind, only the kinds that are on are looked for, and a mark comes off when the button changes', () => {

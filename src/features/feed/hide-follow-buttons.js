@@ -7,6 +7,11 @@
 // finds it in any language and leaves other dotted buttons alone (the page footer's "· More" is
 // labelled "More footer links"). The span with the dot and the button goes, so the name reads on
 // its own. Reels have their own switch in Clean up Reels. Works in content mode.
+// Live 2026-12-12 the button has no label and a span of its own:
+//   <span><span><span>&nbsp;</span><span aria-hidden="true"> · </span></span><span><div role="button"><span>Follow</span></div></span></span>
+// With no label to check, it goes by where it sits: the only button after the dot, one that opens
+// nothing, in a heading of the post that links the name (h4 for the post's own header, h5 for a
+// shared post's).
 //
 // Three more choices (#21), off to start, reach past posts. Live 2026-11-30:
 // - Add friend on a profile's People you may know cards (and the lists drawn like them) is a
@@ -36,6 +41,7 @@ const MAX_VERB = 24; // characters in the button's own text
 const MAX_HOLDER = 40; // characters in the span with the dot and the button
 const SCOPE = '[aria-posinset], [role="article"]';
 const NAMES = 'a, h2, h3, h4, strong';
+const HEADINGS = 'h2, h3, h4, h5, h6, [role="heading"]';
 
 export const KINDS = [
   { kind: 'post', option: 'posts', label: 'Follow and Join beside names in posts', default: true },
@@ -91,12 +97,22 @@ export function namedIn(scope, name, button) {
 export function followAfter(dot) {
   if (clean(dot.textContent) !== '·') return null;
   const holder = dot.parentElement?.parentElement;
-  if (!holder || clean(holder.textContent).length > MAX_HOLDER) return null;
-  const button = [...holder.querySelectorAll('div[role="button"][aria-label]')].find((candidate) => !candidate.contains(dot));
-  if (!button || holder.querySelector('a')) return null;
+  if (!holder || clean(holder.textContent).length > MAX_HOLDER || holder.querySelector('a')) return null;
   const scope = holder.closest(SCOPE);
-  if (!scope || !namedIn(scope, labelName(button), button)) return null;
-  return holder;
+  if (!scope) return null;
+  const buttons = [...holder.querySelectorAll('div[role="button"]')].filter((candidate) => !candidate.contains(dot));
+  const labelled = buttons.find((candidate) => candidate.hasAttribute('aria-label'));
+  if (labelled) return namedIn(scope, labelName(labelled), labelled) ? holder : null;
+  return buttons.length === 1 && afterName(buttons[0], holder, scope) ? holder : null;
+}
+
+// A button with no label, after the dot in one of the post's headings, which links a name.
+function afterName(button, holder, scope) {
+  const text = clean(button.textContent);
+  if (!text || text.length > MAX_VERB || button.hasAttribute('aria-haspopup')) return false;
+  const heading = holder.closest(HEADINGS);
+  if (!heading || heading.closest(SCOPE) !== scope) return false;
+  return [...heading.querySelectorAll('a[href]')].some((link) => !holder.contains(link) && clean(link.textContent).length >= 2);
 }
 
 export function markFollowButtons(doc) {
@@ -153,9 +169,11 @@ const inComment = (button) => {
   return Boolean(article && isComment(article));
 };
 
-// A post header's button after a hidden " · ", which the posts choice decides on.
-const afterDot = (button) => [...(button.parentElement?.querySelectorAll('span[aria-hidden="true"]') ?? [])]
-  .some((dot) => clean(dot.textContent) === '·' && !button.contains(dot));
+// A post header's button after a hidden " · ", which the posts choice decides on. The dot is in
+// the button's own box, or since 2026-12-12 in the small one around the button's span.
+const afterDot = (button) => [button.parentElement, button.parentElement?.parentElement]
+  .filter((box, at) => box && (at === 0 || clean(box.textContent).length <= MAX_HOLDER))
+  .some((box) => [...box.querySelectorAll('span[aria-hidden="true"]')].some((dot) => clean(dot.textContent) === '·' && !button.contains(dot)));
 
 // The node to hide for a button: the button, or the box or two it sits alone in, so no empty
 // box is left behind.
