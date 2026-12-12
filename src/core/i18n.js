@@ -28,6 +28,7 @@
 // A JSON import with its type stated, which Node runs as it is and esbuild bundles in.
 import ru from '../../translations/ru.json' with { type: 'json' };
 import ar from '../../translations/ar.json' with { type: 'json' };
+import zhTW from '../../translations/zh-TW.json' with { type: 'json' };
 
 // Each letter's accented form folds back to the letter in search (NFKD, then the marks dropped).
 const PLAIN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -54,13 +55,14 @@ export const LANGUAGES = Object.freeze([
   Object.freeze({ value: 'en', label: 'English', lang: 'en', dir: 'ltr' }),
   Object.freeze({ value: 'ru', label: 'Русский', lang: 'ru', dir: 'ltr' }),
   Object.freeze({ value: 'ar', label: 'العربية', lang: 'ar', dir: 'rtl' }),
+  Object.freeze({ value: 'zh-TW', label: '繁體中文（台灣）', lang: 'zh-TW', dir: 'ltr' }),
   Object.freeze({ value: 'long-test', label: 'Test: long text', lang: 'en', dir: 'ltr', test: true, transform: stretch }),
   Object.freeze({ value: 'rtl-test', label: 'Test: right to left', lang: 'en', dir: 'rtl', test: true }),
 ]);
 
 // Each translation by its value: { 'English phrase': 'translation' }, with a plural
 // phrase keyed by its English plural form: { '{count} settings': { one: '...', few: '...', ... } }.
-const CATALOGS = { ru, ar };
+const CATALOGS = { ru, ar, 'zh-TW': zhTW };
 
 let active = LANGUAGES[0];
 
