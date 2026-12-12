@@ -1,8 +1,14 @@
 # Changelog
 
-## v0.0.63 (2026-12-08, unreleased)
+## v0.0.64 (2026-12-12, unreleased)
 
 * Hide sponsored posts knows the new name Facebook gave the field that marks ads on Home this week. It also goes by the ad's own data now, which kept its shape through the rename, so the next rename has a harder time slipping ads through. The check that spots Facebook's ad blocker bait knows the new names too.
+* Hide suggested posts reads the Follow and Join buttons on a Facebook set to Polish, Spanish, French, German, Portuguese or Italian now (#22). In any other language it goes by where the button sits in the post's header. Before this, its check on the page only knew the English words. Posts asking you to join a group's forum or a list count as suggested too, and when the switch pauses itself on a page the log says what kinds of headers those posts had, which makes a report like #22's easier to chase down.
+* Hide sponsored posts reads the Sponsored label in Polish, Spanish, French, German, Portuguese and Italian, matched to the language your Facebook is set to. The Sponsored box in Home's right column goes in those languages too. Before this, an ad there that pointed at a Facebook Page stayed in view.
+* Hide Follow and Join buttons takes the buttons beside names in posts away again. Facebook stopped labelling those buttons, and the switch went by that label, so it found none.
+* Show every reply opens replies to replies on a Facebook set to another language too. Facebook draws those buttons without the arrow the switch looked for, so in Italian, for one, the threads under a reply stayed folded.
+* With a screen reader, flipping a switch doesn't read out "Saving changes..." and "Changes apply as you go." anymore. The line still shows at the bottom of the panel, and a save that fails is still read out.
+* Overview's heading over the tiles for each settings page reads Settings pages now. It used the same phrase as the Following feed's Pages choice, and the Chinese translation can't say both with one word.
 * Default comment order set to All comments picks Newest on posts that don't offer All comments anymore, and a note says so the first time. Newest shows every comment too, just newest first. Before this, those posts stayed on Most relevant without a word.
 * Show every reply also opens the "View hidden comments" fold Facebook puts at the bottom of some posts, once per post.
 * Filter Marketplace listings has a new Hide listings older than choice: 1, 7 or 30 days. It goes by when each listing was posted, in search results, the home feed and Today's picks. It starts off.
@@ -11,7 +17,8 @@
 * Scrolling Home is lighter. Hide sponsored posts' check on the page used to read the same element's style hundreds of times per post, and now reads it once. The later looks it takes at each post wait until the page has been drawn, so they don't make Facebook lay out a page that's still loading. In a profile of Home, the script's stretches over 50 ms went from five to none.
 * With most of your other switches on, Hide sponsored posts doesn't pause itself on a Home that's left mostly ads anymore. It read that as a change on Facebook's side and let some ads through. A post carrying two of Facebook's separate ad marks never counts as a slip now, so the pause only comes when one mark shows up on ordinary posts.
 * In the Chrome extension, a setting that didn't save no longer overwrites a newer one you changed in another tab, and Retry only says it worked when the save really went through.
-* **Tooling:** eslint 10.16.0, globals 17.15.0 and Playwright 1.65.2.
+* **Tooling:** eslint 10.17.0, globals 17.15.0, acorn 8.19.2 and Playwright 1.66.0. re2js, the regular expression engine filters run on, is 2.11.0.
+* **Tooling:** Node 24.24.0 or 26.15.0 is the floor now, the December 2026 security releases of both lines.
 
 ## v0.0.62 (2026-12-05)
 
