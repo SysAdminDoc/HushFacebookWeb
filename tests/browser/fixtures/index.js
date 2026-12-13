@@ -5,6 +5,7 @@ export { preparePanel, panelState, focusPanelControl, focusClearOfNotices, focus
 export { boundedDownload } from './download.js';
 export { activeDots } from './active-dots.js';
 export { widerFeed } from './wider-feed.js';
+export { collapsibleSidebar } from './collapsible-sidebar.js';
 export { hiddenNote, hiddenNoteOwn } from './hidden-note.js';
 export { overviewHidden } from './overview-hidden.js';
 export { generalToolbar } from './general-toolbar.js';
