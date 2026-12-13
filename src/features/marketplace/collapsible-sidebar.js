@@ -135,8 +135,9 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
       const sidebar = hidden ? null : marketplaceSidebar(doc);
       const box = sidebar?.getBoundingClientRect();
       // Shown: in the header when there is room for it left of the gear. Hidden: right of the
-      // main heading, anchored to it. On a listing's own page, where that heading is the item's
-      // title, on the edge.
+      // main heading, anchored to it and 2 px below its centre so the button's top clears the
+      // top bar (live: the bar ends at y=56 and a centred button would start at y=55). On a
+      // listing's own page, where that heading is the item's title, on the edge.
       const gear = sidebar ? settingsButton(sidebar)?.getBoundingClientRect() : null;
       const heading = sidebar?.querySelector('h1')?.getBoundingClientRect();
       const headerLeft = gear?.width ? Math.round(gear.x) - 48 : null;
@@ -150,7 +151,7 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
         button.style.top = `${Math.round(gear.y + gear.height / 2 - 20)}px`;
       } else if (beside?.width) {
         button.style.left = `${Math.round(beside.right) + 8}px`;
-        button.style.top = `${Math.round(beside.y + beside.height / 2 - 20)}px`;
+        button.style.top = `${Math.round(beside.y + beside.height / 2 - 18)}px`;
       } else {
         button.style.left = box?.width ? `${Math.round(box.right)}px` : '0px';
         button.style.top = '50%';

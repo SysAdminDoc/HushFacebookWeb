@@ -79,7 +79,7 @@ export async function collapsibleSidebar() {
   await until(() => rect(buttonOf()).x >= rect(mainHeading).right + 4 && rect(buttonOf()).width >= 38 && rect(buttonOf()).width <= 42, 'the button did not move beside the main heading while the column is hidden');
   const beside = rect(buttonOf());
   const centre = (r) => r.y + r.height / 2;
-  check(Math.abs(centre(beside) - centre(rect(mainHeading))) <= 2, `the hidden button is not level with the heading: ${Math.round(centre(beside))} against ${Math.round(centre(rect(mainHeading)))}`);
+  check(Math.abs(centre(beside) - centre(rect(mainHeading))) <= 3, `the hidden button is not level with the heading: ${Math.round(centre(beside))} against ${Math.round(centre(rect(mainHeading)))}`);
   check(buttonOf().querySelector('.icon svg') && buttonOf().getAttribute('aria-label') === 'Show sidebar', 'the hidden button lost its icon or its Show sidebar name');
   check(beside.right <= rect(card).x + 1 || beside.bottom <= rect(card).y, `the hidden button covers the first card: button to ${Math.round(beside.right)}, card from ${Math.round(rect(card).x)}`);
 
