@@ -19,7 +19,7 @@ const PAGE = `<style>
   .fb-head h1 { margin: 0; font-size: 24px; }
   .fb-gear { width: 36px; height: 36px; margin-left: auto; border-radius: 50%; background: #3a3b3c; flex: none; }
   .fb-main { flex: 1 1 0px; min-width: 0; padding: 16px 32px; background: #18191a; }
-  .fb-main-heading { margin: 0 0 16px; font-size: 24px; }
+  .fb-main-heading { width: fit-content; margin: 0 0 16px; font-size: 24px; }
   .fb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
   .fb-card { height: 200px; background: #242526; border-radius: 8px; }
 </style>
@@ -63,7 +63,7 @@ export async function collapsibleSidebar() {
   const gear = document.querySelector('.fb-gear');
   const heading = document.querySelector('.fb-head h1');
   check(rect(button).right <= rect(gear).x - 4 && rect(button).x > rect(heading).right, `the button is not in the header row by the gear: button ${Math.round(rect(button).x)}..${Math.round(rect(button).right)}, heading to ${Math.round(rect(heading).right)}, gear from ${Math.round(rect(gear).x)}`);
-  check(Math.abs(rect(button).y - rect(gear).y) <= 2, `the button is not level with the gear: ${Math.round(rect(button).y)} against ${Math.round(rect(gear).y)}`);
+  check(Math.abs((rect(button).y + rect(button).height / 2) - (rect(gear).y + rect(gear).height / 2)) <= 2, `the button is not level with the gear: button centre ${Math.round(rect(button).y + rect(button).height / 2)} against ${Math.round(rect(gear).y + rect(gear).height / 2)}`);
   check(rect(button).right <= rect(card).x + 1, `the button covers the first card: button to ${Math.round(rect(button).right)}, card from ${Math.round(rect(card).x)}`);
   check(button.querySelector('.icon svg'), 'the header button has no panel icon');
   check(button.getAttribute('aria-label') === 'Hide sidebar', 'the header button has no Hide sidebar name');
@@ -76,7 +76,7 @@ export async function collapsibleSidebar() {
   check(document.scrollingElement.scrollWidth <= innerWidth, 'the page scrolls sideways with the column hidden');
   check(buttonOf()?.textContent.includes('Show sidebar') ?? false, 'the button did not offer to bring the column back');
   const mainHeading = document.querySelector('.fb-main-heading');
-  await until(() => rect(buttonOf()).x >= rect(mainHeading).right + 4 && rect(buttonOf()).width <= 40, 'the button did not move beside the main heading while the column is hidden');
+  await until(() => rect(buttonOf()).x >= rect(mainHeading).right + 4 && rect(buttonOf()).width >= 38 && rect(buttonOf()).width <= 42, 'the button did not move beside the main heading while the column is hidden');
   const beside = rect(buttonOf());
   const centre = (r) => r.y + r.height / 2;
   check(Math.abs(centre(beside) - centre(rect(mainHeading))) <= 2, `the hidden button is not level with the heading: ${Math.round(centre(beside))} against ${Math.round(centre(rect(mainHeading)))}`);

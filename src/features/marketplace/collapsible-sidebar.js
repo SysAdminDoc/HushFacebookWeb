@@ -3,10 +3,11 @@
 // lets the listings take the room with no other change: the main column moved from x=360 to x=0
 // and grew by the column's width. While the column is up the button is a plain icon in the header
 // row, just left of the settings gear (the heading ends at x=235 and the 36 px gear sits at x=308
-// in a 360 px column, live 2026-12-13). While it is hidden, the same icon sits just right of the
-// main column's heading ("Today's picks" ends at x=162 with the column gone, its row empty until
-// the location controls at x=1295), so the button stays in the top row and moves only a little.
-// On a listing's own page, where that heading is the item's title, it falls back to a narrow
+// in a 360 px column, live 2026-12-13), styled like the panel's own launcher button. While it is
+// hidden, the same icon sits just right of the main column's heading ("Today's picks" ends at
+// x=162 with the column gone, its row empty until the location controls at x=1295), anchored to
+// that heading instead of floating where the column's header used to be. On a listing's own page,
+// where that heading is the item's title, it falls back to a narrow
 // vertical tab at the screen's left edge, in the 28 px gutter before the first card. Either way it
 // covers no heading, search box or listing, and it sits in its own shadow root, so it never joins
 // Facebook's nodes. Hiding is only
@@ -42,9 +43,13 @@ button {
 }
 button:focus-visible { outline: 2px solid var(--blue-link, #4599ff); outline-offset: 2px; }
 :host([data-mode="header"]) button {
-  width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+  color: var(--primary-icon, var(--primary-text, #e4e6eb));
+  background: var(--secondary-button-background, #3a3b3c);
 }
-:host([data-mode="header"]) button:hover { background: var(--secondary-button-background, #3a3b3c); }
+:host([data-mode="header"]) button:hover { background-image: linear-gradient(var(--hover-overlay, #ffffff1a), var(--hover-overlay, #ffffff1a)); }
+:host([data-mode="header"]) button:active { background-image: linear-gradient(var(--press-overlay, #ffffff33), var(--press-overlay, #ffffff33)); }
+:host([data-mode="header"]) svg { width: 22px; height: 22px; }
 :host([data-mode="header"]) .label { display: none; }
 :host([data-mode="edge"]) button {
   top: 50%; transform: translateY(-50%);
@@ -91,6 +96,18 @@ export function mainHeading(doc) {
   }) ?? null;
 }
 
+// A heading's text box: its own box can run the column's full width, which says nothing about
+// where its words end.
+export function headingBox(doc, heading) {
+  try {
+    const range = doc.createRange();
+    range.selectNodeContents(heading);
+    const box = range.getBoundingClientRect();
+    if (box.width) return box;
+  } catch { /* fall through to the heading's own box */ }
+  return heading.getBoundingClientRect();
+}
+
 // The Marketplace sidebar: a navigation column outside the top bar holding its search box.
 export function marketplaceSidebar(doc) {
   return [...doc.querySelectorAll('[role="navigation"]')].find((nav) =>
@@ -118,20 +135,22 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
       const sidebar = hidden ? null : marketplaceSidebar(doc);
       const box = sidebar?.getBoundingClientRect();
       // Shown: in the header when there is room for it left of the gear. Hidden: right of the
-      // main heading, on a listing's own page on the edge instead, as nothing fits its title.
+      // main heading, anchored to it. On a listing's own page, where that heading is the item's
+      // title, on the edge.
       const gear = sidebar ? settingsButton(sidebar)?.getBoundingClientRect() : null;
       const heading = sidebar?.querySelector('h1')?.getBoundingClientRect();
-      const headerLeft = gear?.width ? Math.round(gear.x) - 44 : null;
+      const headerLeft = gear?.width ? Math.round(gear.x) - 48 : null;
       const inHeader = !hidden && headerLeft !== null && (!heading?.width || headerLeft >= Math.round(heading.right) + 8);
       const path = currentRoute?.()?.path ?? doc.location?.pathname ?? '';
-      const beside = hidden && !/^\/marketplace\/item\//.test(path) ? mainHeading(doc)?.getBoundingClientRect() : null;
+      const besideHeading = hidden && !/^\/marketplace\/item\//.test(path) ? mainHeading(doc) : null;
+      const beside = besideHeading ? headingBox(doc, besideHeading) : null;
       host?.setAttribute('data-mode', inHeader || beside?.width ? 'header' : 'edge');
       if (inHeader) {
         button.style.left = `${headerLeft}px`;
-        button.style.top = `${Math.round(gear.y)}px`;
+        button.style.top = `${Math.round(gear.y + gear.height / 2 - 20)}px`;
       } else if (beside?.width) {
         button.style.left = `${Math.round(beside.right) + 8}px`;
-        button.style.top = `${Math.round(beside.y + beside.height / 2 - 18)}px`;
+        button.style.top = `${Math.round(beside.y + beside.height / 2 - 20)}px`;
       } else {
         button.style.left = box?.width ? `${Math.round(box.right)}px` : '0px';
         button.style.top = '50%';
