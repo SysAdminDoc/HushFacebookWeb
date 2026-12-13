@@ -1,0 +1,77 @@
+// Collapsible Marketplace sidebar in a real engine, at 1600x1000 with the row values seen live
+// on 2026-12-13: a 56 px top bar, then a flex row of the left navigation column (360 px,
+// flex 0 0 auto) and role=main (flex 1 1 0px, padding on each side). Whether hiding the column
+// lets the listings take its room, and the button stays clear of the column, is only known here:
+// happy-dom lays nothing out.
+
+import { createSettings } from '../../../src/core/settings.js';
+import { createMemoryStorage } from '../../../src/core/storage.js';
+import { mountFeatureStyles } from '../../../src/core/style.js';
+import collapseSidebar, { SIDEBAR_MARK, TOGGLE_MARK } from '../../../src/features/marketplace/collapsible-sidebar.js';
+import { check, until } from './helpers.js';
+
+const PAGE = `<style>
+  .fb-banner { height: 56px; background: #242526; }
+  .fb-row { display: flex; }
+  .fb-side { flex: 0 0 auto; width: 360px; height: 900px; background: #202124; padding: 16px; box-sizing: border-box; }
+  .fb-side input { width: 100%; box-sizing: border-box; }
+  .fb-main { flex: 1 1 0px; min-width: 0; padding: 16px 32px; background: #18191a; }
+  .fb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .fb-card { height: 200px; background: #242526; border-radius: 8px; }
+</style>
+<div class="fb-banner"></div>
+<div class="fb-row">
+  <div class="fb-side" role="navigation">
+    <h1>Marketplace</h1>
+    <input type="search" aria-label="Search Marketplace">
+    <a href="/marketplace/">Browse all</a>
+    <a href="/marketplace/inbox/">Inbox</a>
+  </div>
+  <div class="fb-main" role="main">
+    <div class="fb-grid"><div class="fb-card"></div><div class="fb-card"></div><div class="fb-card"></div><div class="fb-card"></div></div>
+  </div>
+</div>`;
+
+const rect = (el) => el.getBoundingClientRect();
+const width = (el) => Math.round(rect(el).width);
+const buttonOf = () => document.querySelector(`[${TOGGLE_MARK}]`)?.shadowRoot?.querySelector('button') ?? null;
+
+export async function collapsibleSidebar() {
+  document.documentElement.dataset.hfwRoute = 'marketplace';
+  const features = [collapseSidebar];
+  const settings = createSettings({ storage: createMemoryStorage(), features, migrations: [] });
+  mountFeatureStyles({ features, settings, doc: document });
+  document.body.insertAdjacentHTML('beforeend', PAGE);
+  const sidebar = document.querySelector('.fb-side');
+  const main = document.querySelector('[role="main"]');
+  check(width(sidebar) === 360 && Math.round(rect(main).x - rect(sidebar).right) === 0, `Facebook's own layout: column ${width(sidebar)} with main at ${Math.round(rect(main).x)}`);
+
+  settings.set('collapseMarketplaceSidebar', true);
+  collapseSidebar.setup({ doc: document, router: { current: () => ({ type: 'marketplace' }), subscribe() {} }, settings, enabled: () => settings.enabled('collapseMarketplaceSidebar') });
+  await until(() => sidebar.hasAttribute(SIDEBAR_MARK) && buttonOf(), 'the column was not marked or the button did not come up');
+  const button = buttonOf();
+  const card = document.querySelector('.fb-card');
+  check(rect(button).x >= rect(sidebar).right, `the button sits on the column at ${Math.round(rect(button).x)}`);
+  check(rect(button).right <= rect(card).x + 1, `the button covers the first card: button to ${Math.round(rect(button).right)}, card from ${Math.round(rect(card).x)}`);
+  check(!button.textContent.includes('›'), 'the button did not offer to show the column while it is up');
+  const mainBefore = Math.round(rect(main).width);
+  const sideX = Math.round(rect(sidebar).x);
+
+  button.click();
+  await until(() => width(sidebar) === 0 && Math.round(rect(main).x) === sideX, `the column did not go: ${width(sidebar)} px, main at ${Math.round(rect(main).x)}`);
+  check(Math.round(rect(main).width) === mainBefore + 360, `main did not take the room: ${mainBefore} to ${Math.round(rect(main).width)}`);
+  check(document.scrollingElement.scrollWidth <= innerWidth, 'the page scrolls sideways with the column hidden');
+  check(buttonOf()?.textContent.includes('Show sidebar') ?? false, 'the button did not offer to bring the column back');
+  await until(() => rect(buttonOf()).x < 2, 'the button did not move to the screen edge while the column is hidden');
+  check(rect(buttonOf()).right <= rect(card).x + 1, `the hidden button covers the first card: button to ${Math.round(rect(buttonOf()).right)}, card from ${Math.round(rect(card).x)}`);
+
+  buttonOf().click();
+  await until(() => width(sidebar) === 360 && Math.round(rect(main).x - rect(sidebar).right) === 0, `the column did not come back: ${width(sidebar)} px`);
+  check(buttonOf().textContent.includes('Hide sidebar'), 'the button did not offer to hide the column again');
+
+  settings.set('collapseMarketplaceSidebar', false);
+  await until(() => !buttonOf() && !sidebar.hasAttribute(SIDEBAR_MARK), 'switching off left the button or the mark');
+  settings.set('collapseMarketplaceSidebar', true);
+  await until(() => buttonOf() && sidebar.hasAttribute(SIDEBAR_MARK) && width(sidebar) === 360, 'switching back on did not bring the button');
+  return { shown: true, tookRoom: 360 };
+}

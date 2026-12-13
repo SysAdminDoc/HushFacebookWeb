@@ -57,6 +57,7 @@ import noSearchHistory from './search/no-search-history.js';
 import hideSponsoredMarketplace from './marketplace/hide-sponsored-marketplace.js';
 import filterMarketplace from './marketplace/filter-marketplace.js';
 import sellerProfileLink from './marketplace/seller-profile.js';
+import collapseMarketplaceSidebar from './marketplace/collapsible-sidebar.js';
 import hideReadReceipts from './chats/hide-read-receipts.js';
 import hideTyping from './chats/hide-typing.js';
 import freezeLastActive from './chats/freeze-last-active.js';
@@ -124,7 +125,7 @@ import blockInstantGamesAds from './games/block-ads.js';
 
 export const features = [
   hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, hideReelsInFeed, hideStoriesTray, hideFriendRequestsColumn, hidePostBox, hidePostsByWords, hideSeenPosts, hideOldPosts, keepPostsHidden, hideRepeatPosts, hideAiPosts, keepPostDates, keepFeedPlace, loadAhead, showLoadProgress, hideFollowButtons, hideCounts, expandLongPosts,
-  hideSponsoredReels, noWatchHistory, cleanUpReels, anonymousStories, stopStoryAdvance, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
+  hideSponsoredReels, noWatchHistory, cleanUpReels, anonymousStories, stopStoryAdvance, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, collapseMarketplaceSidebar, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
   commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
   keepSpeed, keepVolume, holdForSpeed, pictureInPicture, frameStep, keepControls, videoQuality, rememberWatched, hideVideoSuggestions,
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, plainerPages, hideParts, widerFeed, screenshotMode,
