@@ -3,10 +3,13 @@
 // lets the listings take the room with no other change: the main column moved from x=360 to x=0
 // and grew by the column's width. While the column is up the button is a plain icon in the header
 // row, just left of the settings gear (the heading ends at x=235 and the 36 px gear sits at x=308
-// in a 360 px column, live 2026-12-13), and while it is hidden it becomes a narrow vertical tab at
-// the screen's left edge, in the 28 px gutter before the first card. Either way it covers no
-// heading, search box or listing, and it sits in its own shadow root, so it never joins Facebook's
-// nodes. Hiding is only
+// in a 360 px column, live 2026-12-13). While it is hidden, the same icon sits just right of the
+// main column's heading ("Today's picks" ends at x=162 with the column gone, its row empty until
+// the location controls at x=1295), so the button stays in the top row and moves only a little.
+// On a listing's own page, where that heading is the item's title, it falls back to a narrow
+// vertical tab at the screen's left edge, in the 28 px gutter before the first card. Either way it
+// covers no heading, search box or listing, and it sits in its own shadow root, so it never joins
+// Facebook's nodes. Hiding is only
 // for this visit: a reload, or leaving Marketplace and coming back, shows the column again.
 //
 // The column is found without any words, so it works in every language Facebook offers: it is
@@ -75,6 +78,19 @@ export function settingsButton(sidebar) {
   }) ?? null;
 }
 
+// The main column's heading, the first one at its top: where the button goes while the sidebar
+// is hidden. Found by place, never by its words, so it works on the home, category and search
+// pages in any language.
+export function mainHeading(doc) {
+  const main = doc.querySelector('[role="main"]');
+  if (!main) return null;
+  const box = main.getBoundingClientRect();
+  return [...main.querySelectorAll('h1, h2')].find((heading) => {
+    const r = heading.getBoundingClientRect();
+    return r.width > 0 && (!box.width || (r.y >= box.y - 4 && r.y < box.y + 120 && r.width <= box.width));
+  }) ?? null;
+}
+
 // The Marketplace sidebar: a navigation column outside the top bar holding its search box.
 export function marketplaceSidebar(doc) {
   return [...doc.querySelectorAll('[role="navigation"]')].find((nav) =>
@@ -101,15 +117,21 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
     if (button) {
       const sidebar = hidden ? null : marketplaceSidebar(doc);
       const box = sidebar?.getBoundingClientRect();
-      // In the header when there is room for it left of the gear, on the edge otherwise.
+      // Shown: in the header when there is room for it left of the gear. Hidden: right of the
+      // main heading, on a listing's own page on the edge instead, as nothing fits its title.
       const gear = sidebar ? settingsButton(sidebar)?.getBoundingClientRect() : null;
       const heading = sidebar?.querySelector('h1')?.getBoundingClientRect();
       const headerLeft = gear?.width ? Math.round(gear.x) - 44 : null;
-      const inHeader = headerLeft !== null && (!heading?.width || headerLeft >= Math.round(heading.right) + 8);
-      host?.setAttribute('data-mode', inHeader ? 'header' : 'edge');
+      const inHeader = !hidden && headerLeft !== null && (!heading?.width || headerLeft >= Math.round(heading.right) + 8);
+      const path = currentRoute?.()?.path ?? doc.location?.pathname ?? '';
+      const beside = hidden && !/^\/marketplace\/item\//.test(path) ? mainHeading(doc)?.getBoundingClientRect() : null;
+      host?.setAttribute('data-mode', inHeader || beside?.width ? 'header' : 'edge');
       if (inHeader) {
         button.style.left = `${headerLeft}px`;
         button.style.top = `${Math.round(gear.y)}px`;
+      } else if (beside?.width) {
+        button.style.left = `${Math.round(beside.right) + 8}px`;
+        button.style.top = `${Math.round(beside.y + beside.height / 2 - 18)}px`;
       } else {
         button.style.left = box?.width ? `${Math.round(box.right)}px` : '0px';
         button.style.top = '50%';
