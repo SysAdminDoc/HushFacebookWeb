@@ -1,11 +1,12 @@
 // A Hide sidebar button on Marketplace, in the watch of the listings. The left column is 360 px
 // of a flex row (flex 0 0 auto, live 2026-12-13) beside role=main at flex 1 1 0px, so hiding it
 // lets the listings take the room with no other change: the main column moved from x=360 to x=0
-// and grew by the column's width. The button is a narrow vertical tab on the column's right edge,
-// in its own shadow root, so it never joins Facebook's nodes. It sits in the gutter before the
-// first card, which starts 28 px into the main column (live 2026-12-13), and at the screen's left
-// edge while the column is hidden, so it covers no heading, search box or listing in either state.
-// Hiding is only
+// and grew by the column's width. While the column is up the button is a plain icon in the header
+// row, just left of the settings gear (the heading ends at x=235 and the 36 px gear sits at x=308
+// in a 360 px column, live 2026-12-13), and while it is hidden it becomes a narrow vertical tab at
+// the screen's left edge, in the 28 px gutter before the first card. Either way it covers no
+// heading, search box or listing, and it sits in its own shadow root, so it never joins Facebook's
+// nodes. Hiding is only
 // for this visit: a reload, or leaving Marketplace and coming back, shows the column again.
 //
 // The column is found without any words, so it works in every language Facebook offers: it is
@@ -31,19 +32,48 @@ export const SIDEBAR_CSS = `html[${HIDDEN_MARK}="true"] [${SIDEBAR_MARK}] { disp
 const BUTTON_CSS = `
 :host { all: initial; }
 button {
-  position: fixed; top: 50%; transform: translateY(-50%); z-index: 2147483000;
-  display: inline-flex; align-items: center; gap: 6px;
+  position: fixed; z-index: 2147483000;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  color: var(--primary-text, #e4e6eb);
+  font: 600 13px/1.2 system-ui, sans-serif; cursor: pointer;
+}
+button:focus-visible { outline: 2px solid var(--blue-link, #4599ff); outline-offset: 2px; }
+:host([data-mode="header"]) button {
+  width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+}
+:host([data-mode="header"]) button:hover { background: var(--secondary-button-background, #3a3b3c); }
+:host([data-mode="header"]) .label { display: none; }
+:host([data-mode="edge"]) button {
+  top: 50%; transform: translateY(-50%);
   writing-mode: vertical-rl;
   padding: 12px 5px; border: 1px solid var(--divider, #3e4042); border-left: 0;
   border-radius: 0 10px 10px 0;
-  background: var(--secondary-button-background, #3a3b3c); color: var(--primary-text, #e4e6eb);
-  font: 600 13px/1.2 system-ui, sans-serif; cursor: pointer;
+  background: var(--secondary-button-background, #3a3b3c);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
-button:hover { filter: brightness(1.15); }
-button:focus-visible { outline: 2px solid var(--blue-link, #4599ff); outline-offset: 2px; }
+:host([data-mode="edge"]) button:hover { filter: brightness(1.15); }
+:host([data-mode="edge"]) .icon { display: none; }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 `;
+
+const PANEL_ICON = [
+  ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
+  ['line', { x1: '9.5', y1: '4', x2: '9.5', y2: '20' }],
+];
+
+// The settings gear in the sidebar header: the button named by its settings label. Its words are
+// in the page's language, but the label's id is not.
+export function settingsButton(sidebar) {
+  if (!sidebar) return null;
+  const named = sidebar.querySelector('[role="button"][aria-labelledby$="-settings-label"]');
+  if (named) return named;
+  const heading = sidebar.querySelector('h1')?.getBoundingClientRect();
+  return [...sidebar.querySelectorAll('[role="button"]')].find((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width >= 24 && r.width <= 48 && r.height >= 24 && r.height <= 48 &&
+      (!heading?.width || (r.x >= heading.right && r.y < heading.bottom && r.bottom > heading.y));
+  }) ?? null;
+}
 
 // The Marketplace sidebar: a navigation column outside the top bar holding its search box.
 export function marketplaceSidebar(doc) {
@@ -58,6 +88,7 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
   let timer = null;
   let host = null;
   let button = null;
+  let label = null;
 
   const wanted = () => enabled() && (!currentRoute || currentRoute()?.type === 'marketplace');
 
@@ -70,12 +101,23 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
     if (button) {
       const sidebar = hidden ? null : marketplaceSidebar(doc);
       const box = sidebar?.getBoundingClientRect();
-      button.style.left = box?.width ? `${Math.round(box.right)}px` : '0px';
-      button.textContent = '';
-      const chevron = doc.createElement('span');
-      chevron.setAttribute('aria-hidden', 'true');
-      chevron.textContent = hidden ? '›' : '‹';
-      button.append(chevron, doc.createTextNode(hidden ? t('Show sidebar') : t('Hide sidebar')));
+      // In the header when there is room for it left of the gear, on the edge otherwise.
+      const gear = sidebar ? settingsButton(sidebar)?.getBoundingClientRect() : null;
+      const heading = sidebar?.querySelector('h1')?.getBoundingClientRect();
+      const headerLeft = gear?.width ? Math.round(gear.x) - 44 : null;
+      const inHeader = headerLeft !== null && (!heading?.width || headerLeft >= Math.round(heading.right) + 8);
+      host?.setAttribute('data-mode', inHeader ? 'header' : 'edge');
+      if (inHeader) {
+        button.style.left = `${headerLeft}px`;
+        button.style.top = `${Math.round(gear.y)}px`;
+      } else {
+        button.style.left = box?.width ? `${Math.round(box.right)}px` : '0px';
+        button.style.top = '50%';
+      }
+      const words = hidden ? t('Show sidebar') : t('Hide sidebar');
+      if (label) label.textContent = words;
+      button.setAttribute('aria-label', words);
+      button.setAttribute('title', words);
       button.setAttribute('aria-expanded', String(!hidden));
     }
   };
@@ -84,6 +126,7 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
     host?.remove();
     host = null;
     button = null;
+    label = null;
   };
 
   const ensureButton = () => {
@@ -97,6 +140,27 @@ export function createSidebarToggle({ doc, enabled, currentRoute, setTimer = (fn
     button = doc.createElement('button');
     button.type = 'button';
     button.addEventListener('click', () => toggle());
+    const icon = doc.createElement('span');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '20');
+    svg.setAttribute('height', '20');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    for (const [tag, attrs] of PANEL_ICON) {
+      const shape = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, value);
+      svg.append(shape);
+    }
+    icon.append(svg);
+    label = doc.createElement('span');
+    label.className = 'label';
+    button.append(icon, label);
     shadow.append(style, button);
     (doc.body ?? doc.documentElement).append(host);
   };

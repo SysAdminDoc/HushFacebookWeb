@@ -15,6 +15,9 @@ const PAGE = `<style>
   .fb-row { display: flex; }
   .fb-side { flex: 0 0 auto; width: 360px; height: 900px; background: #202124; padding: 16px; box-sizing: border-box; }
   .fb-side input { width: 100%; box-sizing: border-box; }
+  .fb-head { display: flex; align-items: center; gap: 8px; }
+  .fb-head h1 { margin: 0; font-size: 24px; }
+  .fb-gear { width: 36px; height: 36px; margin-left: auto; border-radius: 50%; background: #3a3b3c; flex: none; }
   .fb-main { flex: 1 1 0px; min-width: 0; padding: 16px 32px; background: #18191a; }
   .fb-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
   .fb-card { height: 200px; background: #242526; border-radius: 8px; }
@@ -22,7 +25,11 @@ const PAGE = `<style>
 <div class="fb-banner"></div>
 <div class="fb-row">
   <div class="fb-side" role="navigation">
-    <h1>Marketplace</h1>
+    <div class="fb-head">
+      <h1>Marketplace</h1>
+      <span id="ghl-mp-settings-label" hidden>Edit Marketplace settings</span>
+      <div class="fb-gear" role="button" aria-labelledby="ghl-mp-settings-label"></div>
+    </div>
     <input type="search" aria-label="Search Marketplace">
     <a href="/marketplace/">Browse all</a>
     <a href="/marketplace/inbox/">Inbox</a>
@@ -51,9 +58,13 @@ export async function collapsibleSidebar() {
   await until(() => sidebar.hasAttribute(SIDEBAR_MARK) && buttonOf(), 'the column was not marked or the button did not come up');
   const button = buttonOf();
   const card = document.querySelector('.fb-card');
-  check(rect(button).x >= rect(sidebar).right, `the button sits on the column at ${Math.round(rect(button).x)}`);
+  const gear = document.querySelector('.fb-gear');
+  const heading = document.querySelector('.fb-head h1');
+  check(rect(button).right <= rect(gear).x - 4 && rect(button).x > rect(heading).right, `the button is not in the header row by the gear: button ${Math.round(rect(button).x)}..${Math.round(rect(button).right)}, heading to ${Math.round(rect(heading).right)}, gear from ${Math.round(rect(gear).x)}`);
+  check(Math.abs(rect(button).y - rect(gear).y) <= 2, `the button is not level with the gear: ${Math.round(rect(button).y)} against ${Math.round(rect(gear).y)}`);
   check(rect(button).right <= rect(card).x + 1, `the button covers the first card: button to ${Math.round(rect(button).right)}, card from ${Math.round(rect(card).x)}`);
-  check(!button.textContent.includes('›'), 'the button did not offer to show the column while it is up');
+  check(button.querySelector('.icon svg'), 'the header button has no panel icon');
+  check(button.getAttribute('aria-label') === 'Hide sidebar', 'the header button has no Hide sidebar name');
   const mainBefore = Math.round(rect(main).width);
   const sideX = Math.round(rect(sidebar).x);
 

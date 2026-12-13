@@ -12,6 +12,7 @@ import collapseSidebar, {
   TOGGLE_MARK,
   createSidebarToggle,
   marketplaceSidebar,
+  settingsButton,
 } from '../src/features/marketplace/collapsible-sidebar.js';
 
 const windows = [];
@@ -30,6 +31,9 @@ const PAGE = `
 <div class="row">
   <div role="navigation" id="home-nav"><a href="/">Home</a></div>
   <div role="navigation" id="side">
+    <h1>Marketplace</h1>
+    <div id="mp-settings-label">Edit Marketplace settings</div>
+    <div role="button" id="gear" aria-labelledby="mp-settings-label"></div>
     <input type="search" aria-label="Search Marketplace">
     <a href="/marketplace/">Browse all</a>
     <a href="/marketplace/inbox/">Inbox</a>
@@ -144,6 +148,12 @@ test('the button reads in the chosen language', () => {
   assert.match(buttonOf(doc).textContent, /Скрыть боковую панель/);
   toggle.toggle();
   assert.match(buttonOf(doc).textContent, /Показать боковую панель/);
+});
+
+test('the settings gear is the button named by its settings label', () => {
+  const doc = page().document;
+  assert.equal(settingsButton(doc.querySelector('#side'))?.id, 'gear');
+  assert.equal(settingsButton(doc.querySelector('#home-nav')), null);
 });
 
 test('the feature is registered off, in the Marketplace group', () => {
