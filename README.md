@@ -1,5 +1,3 @@
-![HushFacebook Web, a quieter Facebook feed. The same Home feed twice, first with an ad at the top, then with Calm theme on and the ad and a suggested post folded into short notes.](assets/readme-hero.jpg)
-
 <p>
   <img src="https://img.shields.io/badge/version-0.0.64-8ABFFF" alt="Version 0.0.64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT"></a>
