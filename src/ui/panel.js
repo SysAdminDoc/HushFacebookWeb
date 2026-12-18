@@ -232,6 +232,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     search.placeholder = t('Find a setting');
     search.setAttribute('aria-label', t('Find a setting'));
     closeButton.setAttribute('aria-label', t('Close settings'));
+    closeButton.title = t('Close settings');
     subtitle.textContent = t('Settings');
   }
   syncLanguage();
@@ -381,6 +382,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     const paused = settingValue('paused') === true;
     power.checked = !paused;
     pauseState.textContent = t(settings.tabPaused ? 'Paused in this tab' : paused ? 'Paused' : 'On');
+    powerControl.title = pauseState.textContent;
     powerControl.dataset.state = settings.tabPaused || paused ? 'paused' : 'on';
     // Settings in your account menu can stand in for the button, unless it couldn't start or
     // stopped working.

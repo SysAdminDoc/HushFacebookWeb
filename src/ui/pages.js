@@ -383,15 +383,27 @@ export function createPages(panel, panelActions) {
       h('button', { class: 'button primary', type: 'button', text: t('Reload'), onclick: reloadFacebook }));
   }
 
+  function externalLinkIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'link-external' })) svg.setAttribute(key, value);
+    for (const d of ['M12 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6', 'M11 13l9-9', 'M15 4h5v5']) {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
   // How much of a Quick setup is already on, or for Reset to defaults how much it would change.
   function setupStatus(setup) {
     if (setup.reset) {
       const changed = [...settings.schema].filter(([key, spec]) => !KEPT_ON_RESET.includes(key) && JSON.stringify(settingValue(key)) !== JSON.stringify(spec.default)).length;
-      return changed ? plural(changed, '{count} setting changed', '{count} settings changed') : t('Nothing changed yet');
+      return { text: changed ? plural(changed, '{count} setting changed', '{count} settings changed') : t('Nothing changed yet'), some: changed > 0 };
     }
     const keys = setup.keys.filter((key) => settings.schema.has(key));
     const on = keys.filter((key) => settingValue(key) === true).length;
-    return on === keys.length ? t('All on') : t('{on} of {total} on', { on, total: keys.length });
+    return { text: on === keys.length ? t('All on') : t('{on} of {total} on', { on, total: keys.length }), some: on > 0 };
   }
 
   // One tile per Quick setup. The button reads with its tile's name: Turn on, Quiet. Reset's tile
@@ -400,11 +412,12 @@ export function createPages(panel, panelActions) {
     return h('div', { class: 'setup-tiles', dataset: { key: 'quick-setups' } }, QUICK_SETUPS.map((setup) => {
       const key = `quick:${setup.id}`;
       const ids = { title: `hfw-setup-${setup.id}`, button: `hfw-setup-${setup.id}-button` };
+      const status = setupStatus(setup);
       return h('div', { class: `tile setup-tile${setup.reset ? ' reset' : ''}` },
         h('div', { class: 'tile-title', id: ids.title, text: t(setup.label) }),
         h('div', { class: 'tile-desc', text: t(setup.description) }),
         h('div', { class: 'tile-foot' },
-          h('span', { class: 'tile-count', text: setupStatus(setup) }),
+          h('span', { class: `tile-count${status.some ? ' some' : ''}`, text: status.text }),
           h('button', {
             class: `button${setup.reset ? '' : ' primary'}`, type: 'button', id: ids.button, 'aria-labelledby': setup.reset ? ids.title : `${ids.button} ${ids.title}`,
             text: t(pending.has(key) ? 'Waiting...' : setup.reset ? 'Reset' : 'Turn on'), dataset: { key },
@@ -442,11 +455,12 @@ export function createPages(panel, panelActions) {
     const total = counts.reduce((sum, [, count]) => sum + count, 0);
     const dropped = diagnostics?.dropped?.() ?? 0;
     const showing = hider?.hiddenNow?.() ?? 0;
-    return h('div', { class: 'card hidden-count', tabindex: '-1', dataset: { key: 'overview-hidden' } },
+    return h('div', { class: `card hidden-count${total || dropped ? ' has-hidden' : ''}`, tabindex: '-1', dataset: { key: 'overview-hidden' } },
       // With nothing hidden on the page, the drops are the whole story, so they make the title.
-      h('div', { class: 'title', text: total ? t('Hidden on this page: {count}', { count: total }) : dropped ? t('Removed before they showed: {count}', { count: dropped }) : t('Nothing hidden on this page yet') }),
-      counts.length ? h('div', { class: 'desc', text: counts.slice(0, TOP_REASONS).map(([reason, count]) => t('{reason}: {count}', { reason: reasonWords(reason), count })).join(t(', ')) }) : null,
-      total && dropped ? h('div', { class: 'desc', text: t('Removed before they showed: {count}', { count: dropped }) }) : null,
+      h('div', { class: 'hidden-copy' },
+        h('div', { class: 'title', text: total ? t('Hidden on this page: {count}', { count: total }) : dropped ? t('Removed before they showed: {count}', { count: dropped }) : t('Nothing hidden on this page yet') }),
+        counts.length ? h('div', { class: 'desc', text: counts.slice(0, TOP_REASONS).map(([reason, count]) => t('{reason}: {count}', { reason: reasonWords(reason), count })).join(t(', ')) }) : null,
+        total && dropped ? h('div', { class: 'desc', text: t('Removed before they showed: {count}', { count: dropped }) }) : null),
       showing ? h('div', { class: 'actions' },
         h('button', { class: 'button', type: 'button', text: t('Show them'), dataset: { key: 'overview-hidden:show' }, onclick: showHidden })) : null);
   }
@@ -573,13 +587,17 @@ export function createPages(panel, panelActions) {
       settings,
     });
     return h('a', { class: 'card link-card', href: report.url, target: '_blank', rel: 'noopener noreferrer', dataset: { key: 'report-problem' } },
-      h('div', { class: 'title', text: t('Report a problem') }),
-      h('div', { class: 'desc', text: t(REPORT_NOTE) }));
+      h('div', { class: 'text' },
+        h('div', { class: 'title', text: t('Report a problem') }),
+        h('div', { class: 'desc', text: t(REPORT_NOTE) })),
+      externalLinkIcon());
   }
 
   function kofiCard() {
     return h('a', { class: 'card link-card', href: KOFI_URL, target: '_blank', rel: 'noopener', dataset: { key: 'kofi' } },
-      h('div', { class: 'title', text: t('Buy me a coffee') }));
+      h('div', { class: 'text' },
+        h('div', { class: 'title', text: t('Buy me a coffee') })),
+      externalLinkIcon());
   }
 
   function storageRecoveryCard(state) {
@@ -744,15 +762,16 @@ export function createPages(panel, panelActions) {
     return [
       h('div', { class: 'diagnostic-summary' },
         h('h4', { class: 'summary-title', text: t('Environment') }),
-        h('dl', null,
-        h('dt', { text: t('Version') }), h('dd', { text: environment.version }),
-        h('dt', { text: t('Userscript manager') }), h('dd', { text: `${environment.manager} ${environment.managerVersion}` }),
-        h('dt', { text: t('Injection mode') }), h('dd', { text: environment.mode }),
-        h('dt', { text: t('Page access') }), h('dd', { text: t(environment.pageAccess === 'page' ? 'Yes' : 'No. Network and playback features are off. In Violentmonkey, set this script to inject into the page.') }),
-        h('dt', { text: t("Features that didn't start") }), h('dd', { text: blocked.length ? blocked.join(', ') : t('None') }),
-        h('dt', { text: t('Posts hidden since the page loaded') }), h('dd', { text: hiddenSummary() }),
-        ...featureRows().flatMap(({ label, value }) => [h('dt', { text: t(label) }), h('dd', { text: value })])),
-      h('div', { class: 'actions' }, actionButton('copy-report', 'Copy report', copyReport, { primary: true, busyLabel: 'Copying...' }))),
+        h('div', { class: 'diagnostic-card' },
+          h('dl', null,
+            h('dt', { text: t('Version') }), h('dd', { text: environment.version }),
+            h('dt', { text: t('Userscript manager') }), h('dd', { text: `${environment.manager} ${environment.managerVersion}` }),
+            h('dt', { text: t('Injection mode') }), h('dd', { text: environment.mode }),
+            h('dt', { text: t('Page access') }), h('dd', { text: t(environment.pageAccess === 'page' ? 'Yes' : 'No. Network and playback features are off. In Violentmonkey, set this script to inject into the page.') }),
+            h('dt', { text: t("Features that didn't start") }), h('dd', { text: blocked.length ? blocked.join(', ') : t('None') }),
+            h('dt', { text: t('Posts hidden since the page loaded') }), h('dd', { text: hiddenSummary() }),
+            ...featureRows().flatMap(({ label, value }) => [h('dt', { text: t(label) }), h('dd', { text: value })])),
+          h('div', { class: 'actions' }, actionButton('copy-report', 'Copy report', copyReport, { primary: true, busyLabel: 'Copying...' })))),
       h('section', { class: 'diagnostic-group' },
       h('h4', { class: 'subheading', text: t('Why posts were hidden') }),
       h('p', { class: 'desc', text: t('The last 50, newest first. Each post has a short tag instead of its id.') }),

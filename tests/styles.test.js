@@ -71,3 +71,7 @@ test("the search placeholder isn't faded below its color, and the dialog veil ha
   const veil = /\.dialog::backdrop \{([^}]*)\}/.exec(panelCss)?.[1] ?? '';
   assert.match(veil, new RegExp(`background: var\\(--backdrop, ${tokens(uiTokens).backdrop}\\)`));
 });
+
+test('panel controls avoid pill border-radii in favor of the panel radius scale', () => {
+  assert.doesNotMatch(panelCss, /border-radius:\s*999\d*px/);
+});
