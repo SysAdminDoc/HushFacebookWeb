@@ -133,6 +133,7 @@ export function createListBar({ doc, onLoad, onSave }) {
     show({ count: entries, loading, beside: keepClear = null }) {
       mount();
       if (!beside && keepClear) doc.defaultView.addEventListener('resize', onResize);
+      else if (beside && !keepClear) doc.defaultView.removeEventListener('resize', onResize);
       beside = keepClear;
       bar.setAttribute('aria-label', t('Export this list'));
       const words = t('{count} on this list', { count: entries });
@@ -180,6 +181,8 @@ export function createListBar({ doc, onLoad, onSave }) {
     }),
     press: (role) => buttons?.[role]?.click(),
     remove() {
+      if (beside) doc.defaultView.removeEventListener('resize', onResize);
+      beside = null;
       stopTheme?.();
       stopTheme = null;
       host?.remove();

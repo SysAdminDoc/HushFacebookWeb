@@ -288,8 +288,8 @@ export function priceLimit(value) {
 // The reason a listing goes, one of REASONS' keys, or null. filter holds shipped, opened and
 // placeholderPrices (booleans), listedBefore (seconds, or null for any age), min and max (numbers
 // or null), places (compilePlaces' list, empty for anywhere), marketplaceWords (compiled rules
-// for Marketplace alone), and words, people and showPeople (compiled lists, or null when the
-// shared lists are off).
+// for Marketplace alone), and words, people and showPeople (compiled lists; showPeople applies
+// whenever either the shared lists or marketplaceWords is active).
 export function reasonFor(listing, filter) {
   if (filter.shipped && listing.shipped) return 'shipped';
   if (filter.opened && listing.opened) return 'opened';
@@ -409,6 +409,7 @@ export default {
       const [min, max] = limits();
       const lists = option('words') === true;
       const days = AGE_DAYS.includes(option('age')) ? option('age') : 0;
+      const mpWords = marketplaceWords(option('marketplaceWords') ?? '').rules;
       return {
         shipped: option('shipped') === true,
         opened: option('opened') === true,
@@ -417,10 +418,10 @@ export default {
         min,
         max,
         places: compiledPlaces(),
-        marketplaceWords: marketplaceWords(option('marketplaceWords') ?? '').rules,
+        marketplaceWords: mpWords,
         words: lists ? words(settings.get('hidePostsByWords.words') ?? '').rules : null,
         people: lists ? compiledNames('people') : [],
-        showPeople: lists ? compiledNames('showPeople') : [],
+        showPeople: lists || mpWords.length ? compiledNames('showPeople') : [],
       };
     };
     const filtering = (current) => current.shipped || current.opened || current.placeholderPrices || current.listedBefore !== null || Boolean(current.marketplaceWords.length) || Boolean(current.words) || current.min !== null || current.max !== null || current.places.length > 0;

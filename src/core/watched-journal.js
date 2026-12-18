@@ -14,7 +14,8 @@ export function createWatchedJournal({ get, list, set, remove, uuid = () => cryp
     return state;
   };
 
-  async function compact(key) {
+  async function compact(key, allowed = () => true) {
+    if (!allowed()) throw new Error('The Facebook account changed');
     const found = records(key).sort((a, b) => a.name.localeCompare(b.name));
     const state = read(key, []);
     const kept = new Set();
@@ -28,7 +29,9 @@ export function createWatchedJournal({ get, list, set, remove, uuid = () => cryp
     // and a retained maximum clear remains authoritative after manager/browser restart.
     for (const { name } of found) {
       if (kept.has(name)) continue;
+      if (!allowed()) throw new Error('The Facebook account changed');
       await set(name, { discarded: uuid() });
+      if (!allowed()) throw new Error('The Facebook account changed');
       await remove(name);
     }
   }
@@ -56,8 +59,14 @@ export function createWatchedJournal({ get, list, set, remove, uuid = () => cryp
         const entries = entriesOf(get(key, [])).filter((entry) => entry.at > state.clearedAt);
         await set(key, { entries, clearedAt: state.clearedAt, nonce: uuid() });
       }
+      if (!allowed()) throw new Error('The Facebook account changed');
       try { await set(`${key}#changed`, uuid()); } catch (error) { log?.warn('The watched list changed, but another tab could not be notified', error); }
-      try { await compact(key); } catch (error) { log?.warn('Old watched-history operations could not be pruned', error); }
+      if (!allowed()) throw new Error('The Facebook account changed');
+      try { await compact(key, allowed); } catch (error) {
+        if (!allowed()) throw error;
+        log?.warn('Old watched-history operations could not be pruned', error);
+      }
+      if (!allowed()) throw new Error('The Facebook account changed');
       return read(key, []);
     },
   };

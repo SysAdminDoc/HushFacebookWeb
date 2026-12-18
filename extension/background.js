@@ -1070,14 +1070,14 @@ function validFilename(name) {
 // list in number order. area 'local' keeps them past an update too.
 function sessionRecords(key, { keptFor, kept, area = 'session' }) {
   let tail = Promise.resolve();
-  let inMemory = {};
+  let inMemory = Object.create(null);
   return (change) => {
     const run = tail.then(async () => {
       const session = chrome.storage[area];
       let records = inMemory;
       if (session?.get) {
         const { [key]: saved } = await session.get(key);
-        records = isStorageRecord(saved) ? saved : {};
+        records = Object.assign(Object.create(null), isStorageRecord(saved) ? saved : {});
       }
       const persist = async () => {
         const now = Date.now();
@@ -1086,7 +1086,7 @@ function sessionRecords(key, { keptFor, kept, area = 'session' }) {
         names.forEach((name, index) => {
           if (!(now - records[name]?.at < keptFor) || index < names.length - kept) delete records[name];
         });
-        if (session?.set) await session.set({ [key]: records });
+        if (session?.set) await session.set({ [key]: { ...records } });
         else inMemory = records;
       };
       const result = await change(records, persist);
@@ -1151,7 +1151,7 @@ async function save({ url, name, key }, sender) {
   });
   if (!key || !sender?.tab) return downloadState(await start());
   return changeDownloads(async (records, persist) => {
-    let record = records[key];
+    let record = Object.hasOwn(records, key) ? records[key] : undefined;
     if (record && (!ownedBy(record, sender) || record.url !== url)) throw new Error('that download belongs to another page');
     if (record?.ended) {
       delete records[key];
@@ -1186,7 +1186,7 @@ async function save({ url, name, key }, sender) {
 // and one the browser has stops both its download and the file the offscreen document holds.
 function cancelSave({ key }, sender) {
   return changeDownloads(async (records) => {
-    const record = records[key];
+    const record = Object.hasOwn(records, key) ? records[key] : undefined;
     if (!record || !ownedBy(record, sender)) return { cancelled: false };
     delete records[key];
     if (fetchRecord(record)) stopJob(record.job);
@@ -1298,7 +1298,7 @@ function fetchSave({ url, parts, name, key, byteLimit }, sender) {
   const source = JSON.stringify(urls);
   const secret = sender.tab.incognito === true;
   return changeDownloads(async (records, persist) => {
-    let record = records[key];
+    let record = Object.hasOwn(records, key) ? records[key] : undefined;
     if (record && (!fetchRecord(record) || !ownedBy(record, sender) || record.source !== source)) throw new Error('that download belongs to another page');
     if (record?.ended) {
       delete records[key];

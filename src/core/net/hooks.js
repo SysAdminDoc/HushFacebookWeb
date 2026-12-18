@@ -398,35 +398,42 @@ function deferFetch(win, options) {
   });
 }
 
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
+
 function rewriteFetchResponse(win, response, stream) {
-  if (!response.body || response.type === 'opaque') return response;
+  if (!response.body || response.type === 'opaque' || NULL_BODY_STATUS.has(response.status)) return response;
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
+  try {
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
 
-  // pull() must enqueue or close before it returns: the stream doesn't call it again after a
-  // pull that produced nothing, so a chunk that finishes no line (or only a dropped one)
-  // would stall the body forever. Keep reading until there's output or the source ends.
-  const body = new win.ReadableStream({
-    async pull(controller) {
-      for (;;) {
-        const { done, value } = await reader.read();
-        const text = done ? stream.push(decoder.decode()) + stream.flush() : stream.push(decoder.decode(value, { stream: true }));
-        if (text) controller.enqueue(encoder.encode(text));
-        if (done) {
-          controller.close();
-          return;
+    // pull() must enqueue or close before it returns: the stream doesn't call it again after a
+    // pull that produced nothing, so a chunk that finishes no line (or only a dropped one)
+    // would stall the body forever. Keep reading until there's output or the source ends.
+    const body = new win.ReadableStream({
+      async pull(controller) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          const text = done ? stream.push(decoder.decode()) + stream.flush() : stream.push(decoder.decode(value, { stream: true }));
+          if (text) controller.enqueue(encoder.encode(text));
+          if (done) {
+            controller.close();
+            return;
+          }
+          if (text) return;
         }
-        if (text) return;
-      }
-    },
-    cancel: (reason) => reader.cancel(reason),
-  });
+      },
+      cancel: (reason) => reader.cancel(reason),
+    });
 
-  const headers = new win.Headers(response.headers);
-  headers.delete('content-length');
-  const rewritten = new win.Response(body, { status: response.status, statusText: response.statusText, headers });
-  return keepResponseFacts(win, rewritten, { url: response.url, redirected: response.redirected, type: response.type });
+    const headers = new win.Headers(response.headers);
+    headers.delete('content-length');
+    const rewritten = new win.Response(body, { status: response.status, statusText: response.statusText, headers });
+    return keepResponseFacts(win, rewritten, { url: response.url, redirected: response.redirected, type: response.type });
+  } catch (error) {
+    try { reader.releaseLock(); } catch { /* Best effort so fallback returns an unlocked body. */ }
+    throw error;
+  }
 }
 
 // A Response built here would say it came from nowhere: no URL, no redirect, type "default". It

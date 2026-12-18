@@ -20,8 +20,14 @@ export const TASKS_KEY = 'tasks';
 export const CHECK_KEY = 'storageCheck';
 export const MIRROR_KEY = 'hfw:storageCheck';
 
+const MAX_DATE_MS = 8.64e15;
 const asTable = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
-const asRecord = (value) => (value && typeof value === 'object' && typeof value.token === 'string' ? value : null);
+const asRecord = (value) => (
+  value && typeof value === 'object' && !Array.isArray(value)
+  && typeof value.token === 'string'
+  && Number.isFinite(value.at) && value.at >= 0 && value.at <= MAX_DATE_MS
+    ? value : null
+);
 
 // A value from read(), or fallback when it throws.
 function attempt(read, fallback) {
@@ -50,9 +56,11 @@ export function createDailyTasks({ storage, log, now = () => Date.now() }) {
     }
     const ran = [];
     for (const task of tasks) {
-      const other = attempt(() => Number(task.lastSeen?.()) || 0, 0);
-      const last = Math.max(Number(table[task.id]) || 0, other);
-      if (now() - last < DAY) continue;
+      const current = now();
+      const validAt = (time) => (Number.isFinite(time) && time >= 0 && time <= current + DAY ? time : 0);
+      const other = validAt(attempt(() => Number(task.lastSeen?.()), 0));
+      const last = Math.max(validAt(Number(table[task.id])), other);
+      if (current - last < DAY) continue;
       try {
         task.run();
       } catch (error) {
@@ -197,7 +205,7 @@ export function checkStorage({ storage, mirror, now = Date.now(), token = random
   } catch (error) {
     return failure(now, UNREADABLE, { error: String(error?.message ?? error) }, error);
   }
-  const before = mirror?.get() ?? null;
+  const before = asRecord(mirror?.get() ?? null);
   const earlier = before && !(now - Number(before.at) < RECENT);
   const lost = earlier && (!kept || (kept.token !== before.token && !(Number(kept.at) > Number(before.at))));
   try {
@@ -223,7 +231,10 @@ export function scheduleStorageCheck({ tasks, storage, mirror, log, toast, diagn
       toast?.(t(result.phrase, { ...result.vars, keeper: t(KEEPER) }), { tone: 'error' });
     }
     diagnostics?.changed();
-  }, { lastSeen: () => mirror?.get()?.at ?? 0 });
+  }, { lastSeen: () => {
+    const at = asRecord(mirror?.get() ?? null)?.at;
+    return at !== undefined && at <= now() + DAY ? at : 0;
+  } });
   diagnostics?.add('Storage check', () => {
     if (result) return result.ok ? `Passed ${new Date(result.at).toLocaleString()}` : `Failed: ${result.message}`;
     const kept = attempt(() => asRecord(storage.get(CHECK_KEY, null)), null);

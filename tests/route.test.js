@@ -133,3 +133,11 @@ test('the Following feed only takes over the plain Home URL', () => {
   assert.equal(isPlainHome('https://m.facebook.com/'), false);
   assert.equal(followingFeedUrl('friends'), '/?filter=friends&sk=h_chr');
 });
+
+test('parseRoute resolves Object.prototype property names as profile instead of leaking prototype values', () => {
+  for (const name of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+    const parsed = parseRoute(fb(`/${name}`));
+    assert.equal(parsed.type, 'profile', name);
+    assert.equal(parsed.permalink, false, name);
+  }
+});

@@ -491,3 +491,32 @@ test('installing twice returns the same hooks', () => {
   const log = quietLog();
   assert.equal(installNetworkHooks({ win, log }), installNetworkHooks({ win, log }));
 });
+
+test('rewriteFetchResponse skips null-body statuses and releases reader lock on constructor failure', async () => {
+  // 1) Null-body status (204) is returned untouched without constructing Response(body, { status: 204 }).
+  const { win: win204 } = fakeWindow();
+  win204.fetch = async () => ({ status: 204, statusText: 'No Content', type: 'basic', url: 'https://www.facebook.com/api/graphql/', redirected: false, headers: new Headers(), body: new ReadableStream({ start(c) { c.close(); } }) });
+  const net204 = installNetworkHooks({ win: win204, log: quietLog() });
+  net204.transformResponses({ id: 'r', enabled: () => true, markers: ['a'], match: () => true, transform: () => false });
+  const res204 = await win204.fetch('/api/graphql/', { method: 'POST', body: graphqlBody('Q') });
+  assert.equal(res204.status, 204);
+
+  // 2) If Response construction throws during rewrite, the original response body is unlocked for fallback.
+  const { win } = fakeWindow({ chunks: ['{"a":1}'] });
+  const OrigResponse = win.Response;
+  let threw = false;
+  win.Response = function (...args) {
+    if (!threw) {
+      threw = true;
+      throw new Error('response ctor failed');
+    }
+    return new OrigResponse(...args);
+  };
+  win.Response.prototype = OrigResponse.prototype;
+  const log = quietLog();
+  const net = installNetworkHooks({ win, log });
+  net.transformResponses({ id: 'r', enabled: () => true, markers: ['"a"'], match: () => true, transform: () => false });
+  const fallback = await win.fetch('/api/graphql/', { method: 'POST', body: graphqlBody('Q') });
+  assert.equal(fallback.body.locked, false, 'fallback response body is unlocked');
+  assert.equal(await fallback.text(), '{"a":1}');
+});

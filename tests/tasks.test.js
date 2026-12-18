@@ -328,3 +328,17 @@ test('the daily jobs wait for the page copy to be read, and not forever', async 
   whenMirrorReady(null, () => bare++);
   assert.equal(bare, 1, 'with no page copy they run at once');
 });
+
+test('corrupt or far-future mirror timestamps never throw RangeError or suppress daily checks', () => {
+  for (const badAt of [undefined, Number.NaN, -1e20, 1e20]) {
+    const storage = createMemoryStorage();
+    const mirror = memoryMirror({ token: 'corrupt', at: badAt });
+    const res = checkStorage({ storage, mirror, now: T0, token: 'fresh' });
+    assert.equal(res.ok, true, `checkStorage succeeds for bad at=${String(badAt)}`);
+
+    const tasksStorage = createMemoryStorage();
+    const tasks = createDailyTasks({ storage: tasksStorage, now: () => T0 });
+    scheduleStorageCheck({ tasks, storage: tasksStorage, mirror: memoryMirror({ token: 'corrupt', at: badAt }), now: () => T0 });
+    assert.deepEqual(tasks.runDue(), [CHECK_KEY], `runDue still runs for bad at=${String(badAt)}`);
+  }
+});

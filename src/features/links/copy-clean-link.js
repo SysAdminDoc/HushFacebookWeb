@@ -4,15 +4,13 @@
 
 import { whenBodyReady } from '../../core/env.js';
 import { createPostMenuRow, menuPost } from '../../core/dom/post-menu.js';
-import { ownLinks } from '../../core/dom/posts.js';
+import { MESSAGE_REGION, ownLinks, withoutCommentParams } from '../../core/dom/posts.js';
 import { t } from '../../core/i18n.js';
 import { cleanUrl, isFacebookHost } from '../../core/url.js';
 
 export const ROW_MARK = 'data-hfw-menu-copy-link';
 // Chain link icon, drawn in the same stroke style as Download and Hide posts by.
 const LINK_ICON = 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71';
-const MESSAGE_REGION = '[data-ad-rendering-role="story_message"], [data-ad-preview="message"]';
-const COMMENT_PARAMS = ['comment_id', 'reply_comment_id'];
 
 const LINK_RUNGS = [
   /\/(?:posts|permalink)\/(?:pfbid0[A-Za-z0-9]+|\d+)/,
@@ -31,9 +29,8 @@ function normalizePostUrl(href, base) {
     return null;
   }
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !isFacebookHost(url.hostname)) return null;
-  for (const param of COMMENT_PARAMS) url.searchParams.delete(param);
   url.hash = '';
-  return cleanUrl(url.href, { unwrap: false, base });
+  return cleanUrl(withoutCommentParams(url.href), { unwrap: false, base });
 }
 
 // The cleanest permalink belonging to post itself, outside its message text and comments, or null.
@@ -69,6 +66,7 @@ export async function copyToClipboard(text, { win, doc }) {
     }
   }
   if (!doc?.body || typeof doc.execCommand !== 'function') return false;
+  const previousFocus = doc.activeElement;
   const area = doc.createElement('textarea');
   area.value = text;
   area.setAttribute('readonly', '');
@@ -81,10 +79,13 @@ export async function copyToClipboard(text, { win, doc }) {
     return false;
   } finally {
     area.remove();
+    if (previousFocus && previousFocus !== doc.body && previousFocus.isConnected) {
+      previousFocus.focus?.({ preventScroll: true });
+    }
   }
 }
 
-export function createMenuCopyLink({ doc, win = doc.defaultView, enabled, toast, log, setTimer, copy = copyToClipboard }) {
+export function createMenuCopyLink({ doc, win = doc.defaultView, enabled, toast, log, setTimer, copy = copyToClipboard, onChange }) {
   let copied = 0;
   const base = () => win?.location?.href || 'https://www.facebook.com/';
   const row = createPostMenuRow({
@@ -105,6 +106,7 @@ export function createMenuCopyLink({ doc, win = doc.defaultView, enabled, toast,
       Promise.resolve(copy(target, { win, doc })).then((ok) => {
         if (ok) {
           copied++;
+          onChange?.();
           toast?.(t('Copied clean link'), { small: true });
         } else {
           toast?.(t("Couldn't copy the link."), { tone: 'error' });
@@ -132,7 +134,7 @@ export default {
 
   setup({ doc, win, settings, enabled, toast, log, diagnostics }) {
     if (!doc) return;
-    const entry = createMenuCopyLink({ doc, win: win ?? doc.defaultView, enabled, toast, log });
+    const entry = createMenuCopyLink({ doc, win: win ?? doc.defaultView, enabled, toast, log, onChange: () => diagnostics?.changed() });
     whenBodyReady(() => entry.apply(), doc);
     settings?.subscribe(() => entry.apply());
     diagnostics?.add('Clean links copied from post menus', () => {

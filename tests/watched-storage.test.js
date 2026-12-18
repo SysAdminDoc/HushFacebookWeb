@@ -117,3 +117,30 @@ test('GM pruning retains exactly the newest 50 watches and a maximum clear marke
   assert.equal(entriesOf(client.journal.read(key, [])).length, 50);
   assert.equal([...platform.backend.keys()].filter((name) => name.startsWith(`${key}#watch:`)).length, 51);
 });
+
+test('watched journal aborts compaction and further writes when account switches mid-mutation', async () => {
+  let ok = true;
+  const writes = [];
+  const removes = [];
+  const data = new Map([
+    [key, [entry(1000001, 1)]],
+    [`${key}#watch:old1`, { add: entry(1000001, 1) }],
+    [`${key}#watch:old2`, { add: entry(1000002, 2) }],
+  ]);
+  const journal = createWatchedJournal({
+    get: (name, fallback) => (data.has(name) ? data.get(name) : fallback),
+    list: () => [...data.keys()],
+    async set(name, value) {
+      writes.push(name);
+      data.set(name, value);
+      if (name === key) ok = false; // account switches during legacy seed clear write
+    },
+    async remove(name) {
+      removes.push(name);
+      data.delete(name);
+    },
+  });
+  await assert.rejects(journal.mutate(key, { clear: 10 }, () => ok), /The Facebook account changed/);
+  assert.equal(writes.some((name) => name.endsWith('#changed')), false, 'no pulse written after switch');
+  assert.equal(removes.length, 0, 'no compaction removes after switch');
+});

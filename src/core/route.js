@@ -39,7 +39,8 @@ export const ROUTE_NAMES = Object.freeze([...new Set(Object.values(ROUTE_TYPES))
 export function parseRoute(href) {
   const url = new URL(href);
   const parts = url.pathname.split('/').filter(Boolean);
-  const type = ROUTE_TYPES[parts[0] ?? ''] ?? 'profile';
+  const head = parts[0] ?? '';
+  const type = Object.hasOwn(ROUTE_TYPES, head) ? ROUTE_TYPES[head] : 'profile';
   const permalink =
     /\/posts\/(?:\d+|pfbid0\w+)/.test(url.pathname) ||
     /^\/(?:permalink|story)\.php$/.test(url.pathname) ||

@@ -2625,3 +2625,13 @@ test('downloads stop at eight a window for each page, and another page keeps its
   assert.equal((await ask(current, download(9), topFrame(2))).ok, true);
   assert.equal(current.calls.downloads.length, 9);
 });
+
+test('download keys matching Object.prototype names do not collide with prototype properties', async () => {
+  const current = worker();
+  for (const key of ['constructor', 'toString', 'hasOwnProperty']) {
+    const start = await ask(current, { type: 'download', url: 'https://scontent.xx.fbcdn.net/v/a.jpg', name: 'Pat photo.jpg', key });
+    assert.equal(start.ok, true, `download with key ${key} succeeds`);
+    const cancel = await ask(current, { type: 'download:cancel', key });
+    assert.equal(cancel.ok, true, `cancel with key ${key} succeeds`);
+  }
+});

@@ -113,3 +113,38 @@ test('a failed download-link handoff revokes its object URL', async (t) => {
   }).done, /container ended/);
   assert.deepEqual(revoked, made);
 });
+
+test('single-file startSave skips GM request when requestProgress is false', async () => {
+  let managerCalls = 0;
+  let fetchCalls = 0;
+  const page = doc();
+  const win = { fetch() { fetchCalls++; return Promise.resolve(streamed([new Uint8Array([1, 2, 3])])); } };
+  const how = await startSave({
+    url: parts[0],
+    name: 'a.mp4',
+    doc: page,
+    win,
+    byteLimit: 1024,
+    api: { requestProgress: false, request() { managerCalls++; throw new Error('must not buffer'); } },
+  }).done;
+  assert.equal(how, 'link');
+  assert.equal(managerCalls, 0);
+  assert.equal(fetchCalls, 1);
+});
+
+test('fetchBlob aborts underlying fetch signal on non-OK HTTP status and oversized Content-Length', async () => {
+  for (const makeResponse of [
+    () => ({ ok: false, status: 500, headers: new Headers() }),
+    () => ({ ok: true, status: 200, headers: new Headers({ 'content-length': '999999' }), body: { getReader: () => ({ read: async () => ({ done: true }) }) } }),
+  ]) {
+    let signal = null;
+    const win = {
+      fetch(_url, options) {
+        signal = options.signal;
+        return Promise.resolve(makeResponse());
+      },
+    };
+    await assert.rejects(startSave({ url: parts[0], name: 'a.mp4', doc: doc(), win, byteLimit: 100 }).done);
+    assert.equal(signal?.aborted, true);
+  }
+});

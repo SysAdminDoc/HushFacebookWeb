@@ -7,10 +7,10 @@ import { afterEach, test } from 'node:test';
 import { testWindow } from './helpers/dom.js';
 import { createMediaIndex, videoFiles } from '../src/core/media-index.js';
 import { planSave } from '../src/features/downloads/find.js';
-import { createMenuCopyLink, postPermalink, ROW_MARK as COPY_MARK } from '../src/features/links/copy-clean-link.js';
+import { createMenuCopyLink, copyToClipboard, postPermalink, ROW_MARK as COPY_MARK } from '../src/features/links/copy-clean-link.js';
 import { createReelEndControl } from '../src/features/reels/stop-reel-loop.js';
 import { createHold, FAST, HOLD_MS, holdRate } from '../src/features/playback/hold-for-speed.js';
-import { isPlaceholderPrice, reasonFor } from '../src/features/marketplace/filter-marketplace.js';
+import filterMarketplace, { isPlaceholderPrice, reasonFor } from '../src/features/marketplace/filter-marketplace.js';
 import { filterCache } from '../src/core/filters/engine.js';
 import { compileNames } from '../src/core/filters/lists.js';
 import highlightPosts, { clearHighlights, COLORS as HIGHLIGHT_COLORS, highlightCss, highlightRoute, MARK as HIGHLIGHT_MARK, markHighlight, matchesHighlight } from '../src/features/feed/highlight-posts.js';
@@ -491,6 +491,90 @@ test('filterMarketplace detects placeholder prices and Marketplace-only word mat
   assert.equal(reasonFor({ title: 'Easy financing Honda', seller: 'Auto Hub', price: 8500, shipped: false, place: null, created: null }, baseFilter), 'marketplaceWords');
   assert.equal(reasonFor({ title: 'Easy financing Honda', seller: 'Trusted Seller', price: 8500, shipped: false, place: null, created: null }, baseFilter), null, 'always-show seller wins');
   assert.equal(reasonFor({ title: 'Used bike', seller: 'Pat', price: 120, shipped: false, place: null, created: null }, baseFilter), null);
+});
+
+test('filterMarketplace.setup honors showPeople exemption for marketplaceWords even when shared words is off', () => {
+  const transforms = [];
+  filterMarketplace.setup({
+    doc: null,
+    net: { transformResponses: (rule) => transforms.push(rule) },
+    router: { current: () => ({ type: 'marketplace', path: '/marketplace/' }), subscribe: () => () => {} },
+    settings: {
+      get: (key) => (key === 'hidePostsByWords.showPeople' ? 'Trusted Seller' : ''),
+      subscribe: () => () => {},
+    },
+    storage: null,
+    diagnostics: { add() {}, changed() {}, decide() {} },
+    enabled: () => true,
+    option: (key) => (key === 'marketplaceWords' ? 'dealership' : key === 'shipped' ? false : key === 'words' ? false : ''),
+  });
+  const doc = {
+    edges: [
+      {
+        cursor: 'c1',
+        node: {
+          __typename: 'MarketplaceFeedListingStoryObject',
+          listing: { id: '1', marketplace_listing_title: 'Great dealership Civic', marketplace_listing_seller: { name: 'Trusted Seller' } },
+        },
+      },
+      {
+        cursor: 'c2',
+        node: {
+          __typename: 'MarketplaceFeedListingStoryObject',
+          listing: { id: '2', marketplace_listing_title: 'Great dealership Accord', marketplace_listing_seller: { name: 'Other Dealer' } },
+        },
+      },
+    ],
+  };
+  for (const rule of transforms) rule.transform(doc, { transport: 'fetch' });
+  assert.ok(doc.edges[0].node, 'Trusted Seller listing kept');
+  assert.equal(doc.edges[1].node, undefined, 'non-exempt dealership listing removed');
+});
+
+test('copyCleanLink preserves unrelated percent-encoding, restores focus on execCommand fallback, and notifies diagnostics', async () => {
+  const win = testWindow(`${FB}/`);
+  windows.push(win);
+  const doc = win.document;
+  doc.body.innerHTML = `
+    <div role="article" id="post">
+      <a href="/groups/1/posts/999/?custom=hello%20world&amp;comment_id=123&amp;fbclid=abc">Link</a>
+      <button id="opener">Menu</button>
+    </div>
+  `;
+  assert.equal(postPermalink(doc.getElementById('post')), 'https://www.facebook.com/groups/1/posts/999/?custom=hello%20world');
+
+  // execCommand fallback restores prior activeElement.
+  const opener = doc.getElementById('opener');
+  opener.focus();
+  let execCalled = false;
+  doc.execCommand = (cmd) => { execCalled = cmd === 'copy'; return true; };
+  const ok = await copyToClipboard('https://www.facebook.com/groups/1/posts/999/', { win: { navigator: {} }, doc });
+  assert.equal(ok, true);
+  assert.equal(execCalled, true);
+  assert.equal(doc.activeElement, opener, 'focus restored to opener after textarea copy');
+
+  // diagnostics.changed() fires on successful copy.
+  let diagChanges = 0;
+  doc.body.innerHTML = `
+    <div aria-posinset="1" id="p2">
+      <a href="/alice/posts/555/">Time</a>
+      <div role="button" aria-haspopup="menu" aria-expanded="true">More</div>
+    </div>
+    <div role="menu" id="m2"><div role="menuitem"><span>Save post</span></div></div>
+  `;
+  const entry = createMenuCopyLink({
+    doc,
+    win,
+    enabled: () => true,
+    copy: async () => true,
+    onChange: () => { diagChanges++; },
+  });
+  entry.sync();
+  const row = doc.querySelector(`[${COPY_MARK}]`);
+  assert.ok(row);
+  row.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(diagChanges, 1);
 });
 
 // --- 6. Highlight posts ---

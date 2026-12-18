@@ -602,3 +602,29 @@ test("the export bar follows Facebook's light and dark theme", async () => {
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(host?.dataset.theme, undefined);
 });
+
+test('export bar detaches resize listener when beside clears or bar is removed', () => {
+  const win = page(`<div role="main">Settings</div>${blockedDialog(blockedRow('Sam Spam'))}`, 'https://www.facebook.com/settings/?tab=blocking');
+  const dialog = win.document.querySelector('[role="dialog"]');
+  let rects = 0;
+  dialog.getBoundingClientRect = () => { rects++; return { left: 526, right: 1074, top: 56, bottom: 1000 }; };
+  win.happyDOM.setViewport({ width: 1600, height: 1000 });
+  const { ctl } = start(win, { net: false });
+  ctl.bar.show({ count: 1, loading: false, beside: dialog });
+  const afterShow = rects;
+  win.dispatchEvent(new win.Event('resize'));
+  assert.ok(rects > afterShow, 'resize runs place() while beside is active');
+
+  // Switching to beside: null without hiding detaches resize.
+  ctl.bar.show({ count: 1, loading: false, beside: null });
+  const afterClear = rects;
+  win.dispatchEvent(new win.Event('resize'));
+  assert.equal(rects, afterClear, 'resize detached when beside cleared');
+
+  // Re-attaching beside and calling remove() also detaches resize.
+  ctl.bar.show({ count: 1, loading: false, beside: dialog });
+  ctl.bar.remove();
+  const afterRemove = rects;
+  win.dispatchEvent(new win.Event('resize'));
+  assert.equal(rects, afterRemove, 'resize detached on remove()');
+});

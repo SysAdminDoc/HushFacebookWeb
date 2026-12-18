@@ -121,6 +121,7 @@ export function fetchBlob(url, { request, win, timeout, type = 'blob', budget, p
     }
     return type === 'arraybuffer' ? response.arrayBuffer() : response.blob();
   }).catch((error) => {
+    abort();
     if (timedOut) throw new Error('it took too long', { cause: error });
     throw error;
   }).finally(() => {

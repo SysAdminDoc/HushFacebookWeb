@@ -32,14 +32,14 @@ const ID_RUNGS = [
   { source: 'story_fbid', re: /[?&]story_fbid=(pfbid0[A-Za-z0-9]+|\d+)/ },
 ];
 const COMMENT_ID = /[?&](?:reply_comment_id|comment_id)=(\d+)/;
-const COMMENT_PARAM = /([?&])(?:reply_comment_id|comment_id)=\d+(&|$)/;
+const COMMENT_PARAM = /([?&])(?:reply_comment_id|comment_id)=[^&#]*(&|$)/;
 const COMMENT_LABEL = /^(?:comment|reply) by /i;
 // Only facebook.com's own links say which post this is. A link out ("blog.example/posts/2024")
 // or through l.facebook.com never does.
 // Locale hosts (en-gb.facebook.com), an explicit :443 and protocol-relative links count too.
 const FACEBOOK_LINK = /^(?:\/(?!\/)|\?|(?:https?:)?\/\/(?:(?:www|web|m|mbasic|[a-z]{2}-[a-z]{2})\.)?facebook\.com(?::443)?(?:\/|$))/i;
 // Links inside the post's text point at other things, so they never name the post.
-const MESSAGE_REGION = '[data-ad-rendering-role="story_message"], [data-ad-preview="message"]';
+export const MESSAGE_REGION = '[data-ad-rendering-role="story_message"], [data-ad-preview="message"]';
 
 // Facebook's gray loading cards are a role=article holding a role=status loading-state box
 // (live 2026-10-22, Home and groups). Bare, they'd pass as empty anyway, but a shimmer or a
@@ -54,13 +54,16 @@ export function ownLinks(element) {
 }
 
 // One parameter at a time: two in a row share the "&" between them.
-function withoutCommentParams(href) {
+export function withoutCommentParams(href) {
+  const hashAt = href.indexOf('#');
+  let base = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  const hash = hashAt >= 0 ? href.slice(hashAt) : '';
   let previous;
   do {
-    previous = href;
-    href = href.replace(COMMENT_PARAM, (match, lead, tail) => (tail ? lead : ''));
-  } while (href !== previous);
-  return href;
+    previous = base;
+    base = base.replace(COMMENT_PARAM, (match, lead, tail) => (tail ? lead : ''));
+  } while (base !== previous);
+  return base + hash;
 }
 
 export function postIdFromHrefs(hrefs) {
