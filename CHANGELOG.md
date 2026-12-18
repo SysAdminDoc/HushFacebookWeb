@@ -26,6 +26,7 @@
 * **Tooling:** Added GitHub Actions CI (`.github/workflows/ci.yml`, on `actions/checkout` and `actions/setup-node` v7), `npm run bump` and the ESLint rules `eqeqeq` and `no-duplicate-imports`. `scripts/check-versions.mjs` now also checks package-lock.json, README's "The code is at" line, THIRD_PARTY_NOTICES.txt and the RE2JS header in engine.js (2.11.0). The storage checks each half of the extension kept its own copy of live in `src/core/storage-schema.js` now, with the account key helpers in `src/core/account-keys.js`. `src/core/net/hooks.js` was split, its startup gate moving to `startup-gate.js` and the XHR hooks to `xhr.js`. A page fetch in `fetchBlob` stops at its own deadline too, as a backstop to the save's.
 * **Tooling:** The Show every reply test that counts its rounds waits for them to rest instead of a fixed 120 ms. Windows can stretch each 5 ms timer to its 15.6 ms tick, so the test failed about one run in three.
 * **Tooling:** The release walk's 15 minute budget counts only the walk now. It used to count the wait for other jobs in the build queue too, so v0.0.64's 10 minute walk read as 19. Preflight's budget is two minutes, since the suite has doubled while each test runs as fast as before.
+* **Tooling:** Playwright 1.66.1, which runs the browser checks on Chromium 161 and Firefox 162.0.1.
 
 ## v0.0.64 (2026-12-12)
 
