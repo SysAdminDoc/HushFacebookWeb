@@ -1,5 +1,5 @@
 <p>
-  <img src="https://img.shields.io/badge/version-0.0.68-8ABFFF" alt="Version 0.0.68">
+  <img src="https://img.shields.io/badge/version-0.0.69-8ABFFF" alt="Version 0.0.69">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/platform-userscript%20%7C%20Chrome%20extension-1877F2" alt="Platform userscript or Chrome extension">
   <img src="https://img.shields.io/badge/for-Tampermonkey%20%7C%20Violentmonkey-00485B" alt="For Tampermonkey or Violentmonkey">
@@ -15,7 +15,7 @@
 
 HushFacebook Web removes ads and suggested posts from Facebook in a desktop browser. It also adds downloads, privacy switches and playback controls. Run it as a userscript or a Chrome extension. Both use the same code and follow the features in [Hushfacebook](https://github.com/SysAdminDoc/HushFacebook), the patch bundle for the Android app.
 
-It's still early. The code is at 0.0.68, and [Releases](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest) has the newest published build, which can be a few versions behind. The [changelog](CHANGELOG.md) lists what changed in each version. [Feature parity](docs/feature-parity.md) explains how each Android patch carries over to the web.
+It's still early. The code is at 0.0.69, and [Releases](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest) has the newest published build, which can be a few versions behind. The [changelog](CHANGELOG.md) lists what changed in each version. [Feature parity](docs/feature-parity.md) explains how each Android patch carries over to the web.
 
 ## Install
 

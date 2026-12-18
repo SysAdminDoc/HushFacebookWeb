@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.68 (2026-12-18, unreleased)
+## v0.0.69 (2026-12-18, unreleased)
 
 * Downloads can keep just the sound now. Pick Audio only (.m4a) as the video quality and a save keeps only the audio track, whenever Facebook sends the sound as a track of its own.
 * Copy clean link in post menus is a new switch under Privacy, Links. It puts Copy clean link in a post's three-dot menu, which copies the post's address without tracking or comment bits, no Share sheet needed.
