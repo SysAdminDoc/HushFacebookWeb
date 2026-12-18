@@ -1,7 +1,13 @@
 # Changelog
 
-## v0.0.67 (2026-12-18, unreleased)
+## v0.0.68 (2026-12-18, unreleased)
 
+* Downloads can keep just the sound now. Pick Audio only (.m4a) as the video quality and a save keeps only the audio track, whenever Facebook sends the sound as a track of its own.
+* Copy clean link in post menus is a new switch under Privacy, Links. It puts Copy clean link in a post's three-dot menu, which copies the post's address without tracking or comment bits, no Share sheet needed.
+* Stop reels from looping is a new switch under Video, Reels and stories. A reel pauses when it ends instead of starting over, or goes on to the next reel if you'd rather. Press Play on a paused reel and it starts from the beginning.
+* Hold a reel for 2x lets you pick the speed while you hold: 1.5x, 2x, 2.5x or 3x.
+* Filter Marketplace listings can hide placeholder prices like 0, 1, 123 or 1,234. It also has a word and seller list of its own that only Marketplace reads.
+* Highlight posts by words or people is a new switch under Feed, Your filters. Posts matching its word or name lists get a colored bar along their edge in your feeds and in search results, in blue, gold, green, purple or red. On a right-to-left Facebook the bar sits on the right.
 * The settings panel got a polish pass. Notices in the open panel sit above its footer now, where they used to cover it. Diagnostics shows its details in a card with a line between rows, and warnings and errors in its log get a tinted row with a colored edge. On Overview, the hidden posts count sits beside its Show them button and the page tiles' counts line up across each row. A Quick setup's count turns blue once part of it is on.
 * Report a problem and Buy me a coffee show an arrow saying they open in a new tab, and the close button and the power switch have tooltips. Buttons, switches, the side menu and the search box answer hover and clicks more clearly. The panel fades in as it opens, unless your system asks for less motion.
 * Export lists' floating bar and Select all chats' buttons follow Facebook's light mode now. They stayed dark on a light page before. View profile on Marketplace listings shows a focus ring when you Tab to it, and Download beside Share shows its name as a tooltip when it's shrunk to an icon. With reduced motion on, the floating Download and Select all buttons don't lift when you point at them anymore.
