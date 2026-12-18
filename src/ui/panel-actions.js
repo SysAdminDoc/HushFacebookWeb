@@ -161,7 +161,8 @@ export function createPanelActions(panel) {
       else toast(message);
     } catch (error) {
       // A refusal settings built in the chosen language carries it in shown, the English in message.
-      actionError(error instanceof TypeError ? error.shown ?? error.message : "Couldn't restore settings. Choose a valid backup and try again", error);
+      const shown = error instanceof TypeError && typeof error.shown === 'string';
+      actionError(shown ? error.shown : error instanceof TypeError ? error.message : "Couldn't restore settings. Choose a valid backup and try again", error, undefined, { translated: shown });
     } finally {
       pending.delete('import');
       pending.delete('restore');
@@ -190,17 +191,42 @@ export function createPanelActions(panel) {
   }
 
   function resetSettings() {
-    const succeeded = (previous) => {
-      drafts.clear();
-      fieldErrors.clear();
-      // Resetting settings that were already at their defaults keeps any earlier Undo.
-      rememberUndo(previous, { kind: 'reset', focusKey: 'reset' });
-      render();
-      if (resetUndo) offerUndo(t('Settings are back to their defaults. Undo stays in General until you change a setting or leave this page.'));
-      else toast(t('Settings are back to their defaults.'));
+    const run = () => {
+      const succeeded = (previous) => {
+        drafts.clear();
+        fieldErrors.clear();
+        // Resetting settings that were already at their defaults keeps any earlier Undo.
+        rememberUndo(previous, { kind: 'reset', focusKey: 'reset' });
+        render();
+        if (resetUndo) offerUndo(t('Settings are back to their defaults. Undo stays in General until you change a setting or leave this page.'));
+        else toast(t('Settings are back to their defaults.'));
+      };
+      const saved = settings.reset();
+      return saved && typeof saved.then === 'function' ? saved.then(succeeded) : succeeded(saved);
     };
-    const saved = settings.reset();
-    return saved && typeof saved.then === 'function' ? saved.then(succeeded) : succeeded(saved);
+    let syncResult;
+    let ranSync = false;
+    let deferred = false;
+    let resolveWait;
+    let rejectWait;
+    settings.whenLoaded(() => {
+      if (!deferred) {
+        ranSync = true;
+        syncResult = run();
+        return;
+      }
+      try {
+        resolveWait(run());
+      } catch (error) {
+        rejectWait(error);
+      }
+    });
+    if (ranSync) return syncResult;
+    deferred = true;
+    return new Promise((resolve, reject) => {
+      resolveWait = resolve;
+      rejectWait = reject;
+    });
   }
 
   // Puts back the choices from before the reset once storage has saved them. A failure keeps
@@ -281,15 +307,15 @@ export function createPanelActions(panel) {
     }
   }
 
-  function actionError(message, error, vars) {
+  function actionError(message, error, vars, { translated = false } = {}) {
     log.error('A settings action failed. Try again', error);
     const code = codeIn(error);
-    const translated = code === 'ACTIVITY_SAVE_UNCONFIRMED'
+    const text = code === 'ACTIVITY_SAVE_UNCONFIRMED'
       ? t('This activity save is still unconfirmed. Your recovery copy stays here.')
       : code === 'ACTIVITY_REGISTER_CONFLICT'
         ? t('Two tabs saved different activity. Try the action again to use this copy')
-      : t(message, vars);
-    announceError({ message }, true, translated, error ?? null);
+      : translated ? message : t(message, vars);
+    announceError({ message }, true, text, error ?? null);
     return panel.lastErrorNotice;
   }
 

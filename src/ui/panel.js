@@ -139,7 +139,17 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
   const power = h('input', {
     class: 'switch', type: 'checkbox', role: 'switch', 'aria-label': 'HushFacebook Web', 'aria-describedby': 'hfw-power-state', dataset: { key: 'power' },
     // A pause for this tab ends with a reload, since the page started without the script's hooks.
-    onchange: (event) => (settings.tabPaused && event.target.checked ? environment.resumeTab?.() : apply('paused', !event.target.checked)),
+    onchange: (event) => {
+      if (settings.tabPaused && event.target.checked) {
+        try {
+          environment.resumeTab?.();
+        } finally {
+          refreshChrome();
+        }
+      } else {
+        apply('paused', !event.target.checked);
+      }
+    },
   });
   // The switch and the word beside it share one pill, so On or Paused reads as the switch's state.
   const powerControl = h('label', { class: 'power' }, h('span', { class: 'power-dot', 'aria-hidden': 'true' }), pauseState, power);
@@ -164,7 +174,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     searchStatus,
   );
   // Toasts and the error notice (toasts.js). Their stacks join the dialog while it's open.
-  const notices = createToasts({ environment, dialog, open, reloadFacebook, reloadPage });
+  const notices = createToasts({ environment, dialog, launcher, open, reloadFacebook, reloadPage });
   const { toasts, corner, settle, moveStacks, toast, announceReload, announceError } = notices;
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
@@ -274,6 +284,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     current = pageOf(setting.section) ?? current;
     main.scrollTop = 0;
     render();
+    revealCurrentPage();
     const control = main.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     control?.scrollIntoView?.({ block: 'center' });
     control?.focus({ preventScroll: true });

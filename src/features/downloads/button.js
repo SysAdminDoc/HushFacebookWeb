@@ -29,7 +29,7 @@
 // photo's link in the feed, which held the button at the screen's edge and kept it off every other
 // photo until a click.
 
-import { t } from '../../core/i18n.js';
+import { language, t } from '../../core/i18n.js';
 import { uiTokens } from '../../ui/styles.js';
 
 const MIN_SIZE = 160;
@@ -395,6 +395,9 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
   }
 
   function label(words) {
+    const shown = language();
+    button.setAttribute('lang', shown.lang);
+    button.setAttribute('dir', shown.dir);
     button.replaceChildren();
     const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');

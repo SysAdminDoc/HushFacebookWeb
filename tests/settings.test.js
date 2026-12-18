@@ -1425,3 +1425,16 @@ test('finishSave flushes queued pendingInternal even when drafts is empty', asyn
   await second;
   assert.deepEqual(settings.saveStatus(), { state: 'idle', error: null, pending: [] });
 });
+
+test('reset preserves a pending unsaved ui.language draft', async () => {
+  const { storage, mutations } = createAcknowledgedStorage({ settings: { alpha: false } });
+  const settings = createSettings({ storage, features, migrations: [] });
+  const langSave = settings.set('ui.language', 'ru');
+  const resetSave = settings.reset();
+  mutations[0].accept({ alpha: false, 'ui.language': 'ru' });
+  await langSave;
+  assert.equal(mutations[1].mutation.replace['ui.language'], 'ru', 'pending language draft kept in reset replacement');
+  mutations[1].accept({ 'ui.language': 'ru' });
+  await resetSave;
+  assert.equal(settings.get('ui.language'), 'ru');
+});

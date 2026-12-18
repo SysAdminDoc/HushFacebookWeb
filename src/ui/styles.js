@@ -80,7 +80,7 @@ svg { flex: none; }
 .dialog:not([open]) { display: none; }
 /* Chrome before 122 and Safari before 17.4 don't pass variables down to ::backdrop. */
 .dialog::backdrop { background: var(--backdrop, #0b0e13cc); backdrop-filter: blur(6px); }
-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 12px 16px 12px 20px; border-bottom: 1px solid var(--border); background: var(--mantle); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-block: 12px; padding-inline: 20px 16px; border-bottom: 1px solid var(--border); background: var(--mantle); }
 .brand { min-width: 0; display: flex; align-items: center; gap: 12px; }
 .brand-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--selected); border: 1px solid var(--selected-border); }
 .brand-icon svg { width: 22px; height: 22px; fill: var(--accent); }
@@ -89,7 +89,7 @@ header h2 { margin: 0; font-size: 18px; line-height: 22px; font-weight: 650; let
 .brand-subtitle { color: var(--subtext); font-size: 12px; line-height: 16px; }
 .header-actions { flex: none; display: flex; align-items: center; gap: 10px; }
 /* The power switch and its state share one control: green dot and On, or a peach dot and Paused. */
-.power { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 6px 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface0); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
+.power { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding-block: 4px; padding-inline: 12px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface0); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
 .power:hover { border-color: var(--tile-hover-border); background: var(--tile-hover); }
 .power-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-glow); }
 .power[data-state="paused"] { border-color: var(--peach-border); }
@@ -109,7 +109,7 @@ nav { padding: 16px 10px; background: var(--mantle); border-inline-end: 1px soli
 .nav-icon { width: 20px; height: 20px; }
 nav button {
   position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; text-align: start;
-  border: 1px solid transparent; background: transparent; padding: 7px 10px 7px 11px; margin-block: 1px;
+  border: 1px solid transparent; background: transparent; padding-block: 7px; padding-inline: 11px 10px; margin-block: 1px;
   border-radius: 8px; color: var(--subtext); font-size: 15px; line-height: 20px;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
@@ -214,6 +214,7 @@ a.card .text { flex: 1; min-width: 0; }
 /* Overview's tiles: Quick setups across the top, then one per page. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
 .setup-tiles { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.card > .setup-tiles { margin-top: 14px; }
 .tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface0); color: inherit; font: inherit; text-align: start; }
 .tile-title { display: flex; align-items: center; font-size: 15px; line-height: 21px; font-weight: 600; }
 .tile-desc { color: var(--subtext); font-size: 13px; line-height: 19px; }
@@ -235,7 +236,7 @@ a.card .text { flex: 1; min-width: 0; }
 .new-dot { position: relative; display: inline-block; flex: none; width: 8px; height: 8px; margin-inline-start: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 nav button .new-dot { margin-inline-start: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.links { list-style: none; margin: 16px 0 0; padding: 0 4px 0 0; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); }
+.links { list-style: none; margin: 16px 0 0; padding-block: 0; padding-inline: 0 4px; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); }
 .links li { display: flex; flex-direction: column; padding: 8px 8px; border-bottom: 1px solid var(--border); min-width: 0; border-radius: 6px; transition: background 0.12s ease; }
 .links li:hover { background: var(--mantle); }
 .links a { color: var(--accent); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -290,19 +291,19 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .toast { display: flex; align-items: center; gap: 8px 16px; max-width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--surface0); border: 1px solid var(--surface1); box-shadow: 0 10px 30px var(--shadow-md); font-size: 14px; overflow-wrap: anywhere; flex-wrap: wrap; animation: rise 0.18s ease-out; }
 .toast span { min-width: 0; flex: 1 1 auto; }
 .toast .actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; margin-inline-start: auto; }
-.toast.error { border-color: var(--red); border-inline-start: 3px solid var(--red); }
+.toast.error { border-color: var(--red); box-shadow: inset calc(var(--flip) * 3px) 0 0 var(--red), 0 10px 30px var(--shadow-md); }
 .toast button { flex: none; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-weight: 600; padding: 4px 8px; transition: background 0.15s ease; }
 .toast button:hover { background: var(--selected); }
 .toast button:active { background: var(--surface1); }
 /* The corner notices sit in the bottom-left corner, off the feed, one short line each, and make
    room for the gear when it's down there too. */
-.toasts.corner { --toast-gap: 6px; left: 12px; bottom: 14px; transform: none; max-width: calc(100vw - 24px); justify-items: start; }
+.toasts.corner { --toast-gap: 6px; left: 12px; bottom: 14px; transform: none; max-width: calc(100vw - 24px); justify-items: left; }
 .dialog > .toasts.corner { position: absolute; left: 16px; bottom: 52px; max-width: calc(100% - 32px); }
 .root:has(> .launcher[data-place="corner"]:not([hidden])) .toasts.corner { left: 60px; max-width: calc(100vw - 72px); }
 /* In the open panel the stacks cover the bottom of the page, so while a notice is up a control Tab
    scrolls to stops above them, by as much as they cover (--notice-room, measured in panel.js). */
 .dialog:has(> .toasts .toast) main { scroll-padding-bottom: var(--notice-room, 120px); }
-.toast.small { gap: 4px 10px; padding: 5px 8px 5px 12px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 14px var(--shadow-sm); }
+.toast.small { gap: 4px 10px; padding-block: 5px; padding-inline: 12px 8px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 14px var(--shadow-sm); }
 .toast.small span { flex: 0 1 auto; }
 .toast.small button { min-height: 24px; padding: 2px 8px; }
 /* Hide parts of the page: the bar at the top while picking, and the outline around what a click would pick. */
@@ -389,6 +390,9 @@ nav, main, .log, textarea { scrollbar-width: thin; scrollbar-color: var(--surfac
 @media (forced-colors: active) {
   .switch { appearance: auto; }
   .switch::after { display: none; }
+  .launcher { border: 1px solid ButtonText; }
+  .picker-outline { border-color: Highlight; }
+  .picker-outline.refused { border-color: CanvasText; border-style: dashed; }
   nav button[aria-current="page"], .tile, .settings-group, .diagnostic-card, .empty, .links-empty, .power, .toast, .picker { border: 1px solid CanvasText; }
   nav button[aria-current="page"], .toast.error { border-color: Highlight; }
   .power-dot { forced-color-adjust: none; background: CanvasText; }

@@ -3040,3 +3040,85 @@ test("the panel, its toasts and the gear take Facebook's light or dark mode, and
   await tick();
   assert.equal(root.dataset.theme, 'light');
 });
+
+test('failed resumeTab reverts power switch, toast dismissal preserves focus, and search jump targets focusable nodes', async (t) => {
+  // 1) Failed resumeTab reverts power.checked to false.
+  let resumeCalls = 0;
+  const paused = setup({
+    tabPaused: true,
+    environment: { resumeTab: () => { resumeCalls++; } },
+  });
+  paused.panel.open('general');
+  const power = paused.shadow.querySelector('[data-key="power"]');
+  assert.equal(power.checked, false);
+  power.checked = true;
+  power.dispatchEvent(new paused.win.Event('change'));
+  assert.equal(resumeCalls, 1);
+  assert.equal(power.checked, false, 'power switch reverts when resumeTab does not reload');
+
+  // 2) Activating a toast action button while dialog is open restores focus inside the dialog instead of null.
+  paused.panel.toast('Reload needed.', { actions: [{ label: 'Dismiss', run: () => {} }] });
+  const toastBtn = paused.shadow.querySelector('.toast button');
+  toastBtn.focus();
+  toastBtn.click();
+  assert.ok(paused.shadow.activeElement && paused.shadow.querySelector('dialog').contains(paused.shadow.activeElement), 'focus stays inside open dialog');
+
+  // 3) Invalid backup under long-test does not double-translate error.shown (single bracket pair).
+  t.after(() => setLanguage('en'));
+  const long = setup();
+  long.settings.set('ui.language', 'long-test');
+  long.panel.open('general');
+  const fileInput = long.shadow.querySelector('input[type="file"]');
+  const badBackup = JSON.stringify({ app: 'HushFacebook Web', schema: 1, version: '0.0.68', settings: { paused: 'yes' } });
+  Object.defineProperty(fileInput, 'files', { configurable: true, value: [{ size: badBackup.length, text: async () => badBackup }] });
+  fileInput.dispatchEvent(new long.win.Event('change'));
+  await tick();
+  await tick();
+  const errorToast = long.shadow.querySelector('.toast.error');
+  assert.ok(errorToast, 'error toast shown');
+  assert.doesNotMatch(errorToast.textContent, /\[\[\[/, 'error.shown is not double-translated before Diagnostics wrapper');
+  assert.equal(errorToast.querySelector('span').textContent.match(/Ḋéţáîĺš/)?.length, 1);
+  setLanguage('en');
+
+  // 4) showSetting targets focusable controls for update, activity-context, and loading storage-recovery,
+  // and .links .detail carries dir="auto".
+  const loadingStorage = {
+    kind: 'extension',
+    get: (_k, f) => f,
+    set() {},
+    remove() {},
+    whenReady() {},
+    onChange() {},
+    onStatus() { return () => {}; },
+    status: () => ({ state: 'loading', error: null }),
+  };
+  const focusPanel = setup({
+    features: [{ id: 'alpha', section: 'feed', title: 'Alpha', description: 'Alpha feature.', default: true }],
+    storage: loadingStorage,
+    environment: {
+      storage: loadingStorage,
+      update: () => ({ update: { version: '9.9.9', url: 'https://github.com/SysAdminDoc/HushFacebookWeb/releases/tag/v9.9.9' }, state: 'newer', checkedAt: Date.now() }),
+      activity: { check: () => true, context: () => 'private', legacy: () => null },
+    },
+    actions: {
+      list: () => [],
+      status: () => null,
+      links: (id) => (id === 'alpha' ? { items: [{ label: 'Rule', detail: 'navigation link /marketplace/ up 2' }], empty: 'None' } : null),
+    },
+  });
+  focusPanel.panel.open('feed');
+  assert.equal(focusPanel.shadow.querySelector('.links .detail')?.getAttribute('dir'), 'auto');
+  const search = focusPanel.shadow.querySelector('.search');
+  for (const [term, expectedKey] of [
+    ['9.9.9', 'update:open'],
+    ['Activity in this tab', 'activity-context'],
+    ['Loading saved settings', 'storage-recovery'],
+  ]) {
+    search.value = term;
+    search.dispatchEvent(new focusPanel.win.Event('input'));
+    const jump = focusPanel.shadow.querySelector('.result-section');
+    assert.ok(jump, `search finds ${term}`);
+    jump.click();
+    assert.equal(focusPanel.shadow.activeElement?.dataset?.key, expectedKey, `focus lands on ${expectedKey}`);
+  }
+});

@@ -22,7 +22,7 @@ export const codeIn = (detail) => {
 
 // The rest comes from the panel: open for the error notice's Open, and reloadFacebook (which
 // reopens the panel after the reload) or reloadPage for the reload notice's Reload.
-export function createToasts({ environment, dialog, open, reloadFacebook, reloadPage }) {
+export function createToasts({ environment, dialog, launcher, open, reloadFacebook, reloadPage }) {
   // Each stack holds two live regions that are there from the start, since a region made with its
   // first notice may not be heard. Errors go to the assertive one. A role=alert inside a polite
   // region is two regions in one, which some screen readers speak twice. The third box is silent:
@@ -70,7 +70,28 @@ export function createToasts({ environment, dialog, open, reloadFacebook, reload
     const el = h('div', { class: `toast ${tone}${small ? ' small' : ''}` },
       h('span', { text: typeof message === 'function' ? message() : message }),
       actions.length ? h('div', { class: 'actions' },
-        ...actions.map((entry) => h('button', { type: 'button', text: t(entry.label), onclick: () => { if (!entry.keep) el.remove(); entry.run(); } }))) : null);
+        ...actions.map((entry) => h('button', {
+          type: 'button',
+          text: t(entry.label),
+          onclick: () => {
+            const rootNode = el.getRootNode();
+            const hadFocus = el.contains(rootNode?.activeElement);
+            if (!entry.keep) el.remove();
+            try {
+              entry.run();
+            } finally {
+              if (hadFocus) {
+                const nowFocused = rootNode?.activeElement;
+                if (!nowFocused || !nowFocused.isConnected) {
+                  const nextButton = toasts.box.querySelector('.toast button') ?? corner.box.querySelector('.toast button');
+                  if (nextButton) nextButton.focus({ preventScroll: true });
+                  else if (dialog?.open) dialog.querySelector('[data-key="close"]')?.focus({ preventScroll: true });
+                  else if (launcher && !launcher.hidden) launcher.focus({ preventScroll: true });
+                }
+              }
+            }
+          },
+        }))) : null);
     const stack = small ? corner : toasts;
     const region = stack[tone === 'error' ? 'assertive' : 'polite'];
     if (settled) region.append(el);

@@ -308,6 +308,41 @@ test('the row is found from the Share marker, never from words, and a column of 
   assert.equal(shareSpot(lone.document.querySelector('[data-ad-rendering-role="share_button"]')), null, 'Share on its own');
 });
 
+test('Download beside Share updates aria-label, lang and dir during saves and language switches', async (t) => {
+  const { setLanguage } = await import('../src/core/i18n.js');
+  t.after(() => setLanguage('en'));
+  const win = page(post(1));
+  const doc = win.document;
+  let shadow = null;
+  const origAttach = win.HTMLElement.prototype.attachShadow;
+  win.HTMLElement.prototype.attachShadow = function (init) {
+    shadow = origAttach.call(this, init);
+    return shadow;
+  };
+  let releaseSave;
+  const rows = setup(win, {
+    settleMs: 0,
+    run: () => new Promise((resolve) => { releaseSave = resolve; }),
+  });
+  rows.apply();
+  claim(doc.querySelector('.row'));
+  rows.scan();
+  const btn = shadow.querySelector('button');
+  assert.equal(btn.getAttribute('aria-label'), 'Download');
+  btn.click();
+  assert.equal(btn.getAttribute('aria-label'), 'Saving');
+  releaseSave();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(btn.getAttribute('aria-label'), 'Download');
+
+  setLanguage('ar');
+  rows.scan();
+  assert.equal(btn.getAttribute('lang'), 'ar');
+  assert.equal(btn.getAttribute('dir'), 'rtl');
+  assert.notEqual(btn.getAttribute('aria-label'), 'Download');
+  rows.stop();
+});
+
 test('the switch sits with the downloads, web only, off at first, and counts what it did', () => {
   assert.equal(downloadBesideShare.id, 'downloadBesideShare');
   assert.equal(downloadBesideShare.section, 'downloads');

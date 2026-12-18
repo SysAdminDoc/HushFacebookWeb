@@ -378,6 +378,8 @@ test('accent color sets both themes, the dark one after the light one', () => {
   const colors = palette('#7B3FE4');
   assert.equal(light['--blue-link'], colors.light.link);
   assert.equal(dark['--blue-link'], colors.dark.link);
+  assert.equal(light['--new-notification-background'], colors.light.selected);
+  assert.equal(dark['--new-notification-background'], 'rgba(123, 63, 228, 0.1)');
   assert.notEqual(light['--blue-link'], dark['--blue-link']);
   assert.equal(light['--primary-button-pressed'], colors.pressed);
   assert.equal(dark['--primary-button-pressed'], colors.pressed);

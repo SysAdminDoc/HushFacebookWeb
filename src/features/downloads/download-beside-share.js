@@ -39,7 +39,7 @@
 import { whenBodyReady } from '../../core/env.js';
 import { POST } from '../../core/dom/post-menu.js';
 import { isComment } from '../../core/dom/posts.js';
-import { t } from '../../core/i18n.js';
+import { language, t } from '../../core/i18n.js';
 import { uiLightTokens, uiTokens } from '../../ui/styles.js';
 import { watchPageTheme } from '../../ui/page-theme.js';
 import { DOWNLOAD_ICON } from './button.js';
@@ -185,7 +185,11 @@ export function createShareDownloads({
     const busy = saving.has(entry.post);
     if (busy) entry.button.setAttribute('aria-busy', 'true');
     else entry.button.removeAttribute('aria-busy');
+    const shown = language();
+    entry.button.setAttribute('lang', shown.lang);
+    entry.button.setAttribute('dir', shown.dir);
     const text = t(busy ? 'Saving' : 'Download');
+    entry.button.setAttribute('aria-label', text);
     entry.word.textContent = text;
     entry.button.title = text;
   }
@@ -298,6 +302,7 @@ export function createShareDownloads({
       kept.add(entry.row);
       entry.item = want.item;
       entry.post = want.post;
+      label(entry);
       if (entry.host.parentElement !== entry.row || entry.host.previousElementSibling !== want.item) {
         want.item.after(entry.host);
         fit(entry);

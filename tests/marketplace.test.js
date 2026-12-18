@@ -264,3 +264,17 @@ test("a link is added once, on the name's box", () => {
   assert.equal(addProfileLink(doc, found), false);
   assert.equal(shown.getAttribute('data-hushfacebook-web'), 'seller-profile');
 });
+
+test('mounted View profile link refreshes its text after a language change', async (t) => {
+  const { setLanguage } = await import('../src/core/i18n.js');
+  t.after(() => setLanguage('en'));
+  const win = page();
+  const doc = win.document;
+  const [found] = nameLinks(doc, LISTING);
+  addProfileLink(doc, found);
+  const shown = shownLink(found.link.parentElement);
+  assert.equal(shown.textContent, 'View profile');
+  setLanguage('ru');
+  addProfileLink(doc, found);
+  assert.notEqual(shown.textContent, 'View profile');
+});

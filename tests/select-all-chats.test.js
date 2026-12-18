@@ -266,3 +266,27 @@ test('archiveItem and chatRow read only what Facebook draws for them', () => {
   assert.equal(archiveItem(doc), null, 'no menu open');
   assert.equal(chatRow(doc, '/messages/e2ee/t/1/'), null, 'select-mode rows have no menu');
 });
+
+test('select-all-chats anchors above the bar via bottom and sets lang/dir', async (t) => {
+  const { setLanguage } = await import('../src/core/i18n.js');
+  t.after(() => setLanguage('en'));
+  setLanguage('ar');
+  const { win, doc } = chats([{ id: 1, name: 'Ann', ticked: true }]);
+  let shadow = null;
+  const origAttach = win.HTMLElement.prototype.attachShadow;
+  win.HTMLElement.prototype.attachShadow = function (init) {
+    shadow = origAttach.call(this, init);
+    return shadow;
+  };
+  const bar = doc.getElementById('inbox-bulk-actions-buttons');
+  bar.getBoundingClientRect = () => ({ left: 10, top: 700, right: 310, bottom: 750, width: 300, height: 50 });
+  win.happyDOM.setViewport({ width: 1200, height: 800 });
+  const tool = createSelectAll({ doc, win, enabled: () => true });
+  tool.sync();
+  const [selectBtn, archiveBtn] = [...shadow.querySelectorAll('button')];
+  assert.equal(selectBtn.style.top, 'auto');
+  assert.equal(selectBtn.style.bottom, '108px');
+  assert.equal(archiveBtn.style.bottom, '108px');
+  assert.equal(selectBtn.getAttribute('lang'), 'ar');
+  assert.equal(selectBtn.getAttribute('dir'), 'rtl');
+});

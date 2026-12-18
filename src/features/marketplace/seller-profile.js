@@ -134,6 +134,8 @@ export function addProfileLink(doc, { id, link }) {
     }
     // A link an earlier version added without it.
     if (!shown.hasAttribute(OWN_MARK)) shown.setAttribute(OWN_MARK, OWN_NAME);
+    const labelText = t(LABEL);
+    if (shown.textContent !== labelText) shown.textContent = labelText;
     return false;
   }
   const view = doc.createElement('a');

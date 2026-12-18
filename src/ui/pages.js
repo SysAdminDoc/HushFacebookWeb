@@ -154,7 +154,7 @@ export function createPages(panel, panelActions) {
         const buttonId = `${labelId}-action`;
         return h('li', { class: action ? 'with-action' : null },
           href ? h('a', { href, text: label, dir: 'auto', id: action ? labelId : null }) : h('span', { class: 'link-label', id: labelId, text: label, dir: 'auto' }),
-          detail ? h('span', { class: 'detail', text: detail }) : null,
+          detail ? h('span', { class: 'detail', text: detail, dir: 'auto' }) : null,
           action ? h('button', {
             class: 'button link-action', type: 'button', id: buttonId, 'aria-labelledby': `${buttonId} ${labelId}`,
             dataset: { key: `link:${feature.id}:${index}` }, text: t(action.label), onclick: () => runLinkAction(action),
@@ -353,7 +353,7 @@ export function createPages(panel, panelActions) {
       update ? h('div', { class: 'desc', text: t("You have {version}. Download hushfacebook-web-extension.zip from the release and unzip it over the folder you loaded. Then click Reload on HushFacebook Web in your browser's extensions page. Your settings stay.", { version: environment.version }) }) : null,
       line ? h('div', { class: 'desc', text: line, dataset: { key: 'update:status' } }) : null,
       h('div', { class: 'actions' },
-        update ? h('a', { class: 'button primary', href: update.url, target: '_blank', rel: 'noopener noreferrer', text: t('Open the release') }) : null,
+        update ? h('a', { class: 'button primary', href: update.url, target: '_blank', rel: 'noopener noreferrer', dataset: { key: 'update:open' }, text: t('Open the release') }) : null,
         environment.checkForUpdate ? actionButton('update:check', 'Check now', checkForUpdateNow, { primary: !update, busyLabel: 'Checking...' }) : null));
   }
 
@@ -366,7 +366,7 @@ export function createPages(panel, panelActions) {
         id: 'update', section: 'general', title: 'HushFacebook Web {version} is out',
         description: 'You have {current}. Download the new extension files, then reload HushFacebook Web in your browser.',
         vars: { version: status.update.version, current: environment.version },
-        options: [{ label: 'Open the release' }, ...check], focusKey: 'update', render: () => updateCard(status),
+        options: [{ label: 'Open the release', focusKey: 'update:open' }, ...check], focusKey: 'update:open', render: () => updateCard(status),
       };
     }
     return {
@@ -609,7 +609,7 @@ export function createPages(panel, panelActions) {
           h('button', { class: 'button primary', type: 'button', text: t('Reload page'), dataset: { key: 'storage:reload' }, onclick: reloadFacebook })));
     }
     const loading = state === 'loading';
-    return h('div', { class: 'card', dataset: { key: 'storage-recovery' } },
+    return h('div', { class: 'card', dataset: { key: 'storage-recovery' }, tabindex: loading ? '-1' : null },
       h('div', { class: 'title', text: t(loading ? 'Loading saved settings' : "Saved settings aren't available") }),
       h('div', { class: 'desc', text: t(loading
         ? 'Recognized privacy requests wait while the extension confirms your saved choices.'
@@ -687,7 +687,7 @@ export function createPages(panel, panelActions) {
         render: () => storageRecoveryCard(environment.storage.status().state),
       }] : storageState && storageState !== 'ready' ? [{
         id: 'storage-recovery', section: 'general', group: 'attention', title: storageState === 'loading' ? 'Loading saved settings' : "Saved settings aren't available",
-        description: 'Retry extension storage without treating defaults as loaded choices.', options: [{ label: 'Retry' }], focusKey: 'storage:retry',
+        description: 'Retry extension storage without treating defaults as loaded choices.', options: storageState === 'loading' ? [] : [{ label: 'Retry' }], focusKey: storageState === 'loading' ? 'storage-recovery' : 'storage:retry',
         render: () => storageRecoveryCard(environment.storage.status().state),
       }] : []),
       // Retrying a save can't work while the page runs the old copy. The card above says to reload.
@@ -704,7 +704,7 @@ export function createPages(panel, panelActions) {
       ...(update?.update ? [{ ...updateRow(update), group: 'attention' }] : []),
       ...(activityNote ? [{
         id: 'activity-context', section: 'general', group: activityContext === 'private' ? 'attention' : 'about', title: 'Activity in this tab', description: activityNote,
-        render: () => h('div', { class: 'card', dataset: { key: 'activity-context' } },
+        render: () => h('div', { class: 'card', dataset: { key: 'activity-context' }, tabindex: '-1' },
           h('div', { class: 'title', text: t('Activity in this tab') }), h('div', { class: 'desc', text: t(activityNote) })),
       }] : []),
       ...(legacy ? [{

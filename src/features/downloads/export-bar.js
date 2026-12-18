@@ -16,7 +16,7 @@
 // dialog's end edge, wrapping its buttons to fit, or to the bottom corner when that room is too
 // narrow for even two buttons a row.
 
-import { t } from '../../core/i18n.js';
+import { language, t } from '../../core/i18n.js';
 import { watchPageTheme } from '../../ui/page-theme.js';
 import { uiLightTokens, uiTokens } from '../../ui/styles.js';
 
@@ -135,6 +135,9 @@ export function createListBar({ doc, onLoad, onSave }) {
       if (!beside && keepClear) doc.defaultView.addEventListener('resize', onResize);
       else if (beside && !keepClear) doc.defaultView.removeEventListener('resize', onResize);
       beside = keepClear;
+      const shown = language();
+      bar.setAttribute('lang', shown.lang);
+      bar.setAttribute('dir', shown.dir);
       bar.setAttribute('aria-label', t('Export this list'));
       const words = t('{count} on this list', { count: entries });
       if (count.textContent !== words) count.textContent = words;

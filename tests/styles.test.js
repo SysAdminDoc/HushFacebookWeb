@@ -75,3 +75,18 @@ test("the search placeholder isn't faded below its color, and the dialog veil ha
 test('panel controls avoid pill border-radii in favor of the panel radius scale', () => {
   assert.doesNotMatch(panelCss, /border-radius:\s*999\d*px/);
 });
+
+test('panel styles use logical RTL padding, inset error-toast shadow, search tile gap, and forced-colors rules', () => {
+  assert.match(panelCss, /header \{[^}]*padding-block: 12px; padding-inline: 20px 16px;/);
+  assert.match(panelCss, /\.power \{[^}]*padding-block: 4px; padding-inline: 12px 6px;/);
+  assert.match(panelCss, /\.links \{[^}]*padding-block: 0; padding-inline: 0 4px;/);
+  assert.match(panelCss, /\.toast\.small \{[^}]*padding-block: 5px; padding-inline: 12px 8px;/);
+  assert.match(panelCss, /\.toasts\.corner \{[^}]*justify-items: left;/);
+  assert.match(panelCss, /\.toast\.error \{[^}]*box-shadow: inset calc\(var\(--flip\) \* 3px\) 0 0 var\(--red\)/);
+  assert.doesNotMatch(panelCss, /\.toast\.error \{[^}]*border-inline-start:/);
+  assert.match(panelCss, /\.card > \.setup-tiles \{ margin-top: 14px; \}/);
+  const forced = /@media \(forced-colors: active\) \{([\s\S]*?)\n\}/.exec(panelCss)?.[1] ?? '';
+  assert.match(forced, /\.launcher \{ border: 1px solid ButtonText; \}/);
+  assert.match(forced, /\.picker-outline \{ border-color: Highlight; \}/);
+  assert.match(forced, /\.picker-outline\.refused \{ border-color: CanvasText; border-style: dashed; \}/);
+});

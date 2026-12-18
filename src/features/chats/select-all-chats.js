@@ -30,7 +30,7 @@
 // place beside the heading, so this works in any language too.
 
 import { whenBodyReady } from '../../core/env.js';
-import { plural, t } from '../../core/i18n.js';
+import { language, plural, t } from '../../core/i18n.js';
 import { watchPageTheme } from '../../ui/page-theme.js';
 import { uiLightTokens, uiTokens } from '../../ui/styles.js';
 
@@ -243,25 +243,41 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     return allTicked() ? t('Clear all') : t('Select all');
   }
 
-  // Above the bar: Select all alone, or Select all and Archive side by side.
+  // Above the bar: Select all alone, or Select all and Archive side by side. Positioned from
+  // bottom so multi-line wrapped labels in verbose locales grow upward instead of overlapping the bar.
   function place(bar, split) {
     const rect = bar.getBoundingClientRect();
     const left = Math.max(rect.left, 0);
-    const top = `${Math.max(rect.top - 36 - GAP, 0)}px`;
+    const viewportHeight = win?.innerHeight || doc.defaultView?.innerHeight || doc.documentElement?.clientHeight || 0;
     const width = Math.max(rect.width, split ? 240 + GAP : 120);
     const half = (width - GAP) / 2;
     button.style.left = `${left}px`;
     button.style.width = `${split ? half : width}px`;
-    button.style.top = top;
     archive.style.left = `${left + half + GAP}px`;
     archive.style.width = `${half}px`;
-    archive.style.top = top;
+    if (viewportHeight > 0) {
+      const height = Math.max(button.getBoundingClientRect().height || 36, split ? (archive.getBoundingClientRect().height || 36) : 0);
+      const bottom = `${Math.min(Math.max(viewportHeight - rect.top + GAP, 0), Math.max(viewportHeight - height, 0))}px`;
+      button.style.top = 'auto';
+      button.style.bottom = bottom;
+      archive.style.top = 'auto';
+      archive.style.bottom = bottom;
+    } else {
+      const top = `${Math.max(rect.top - 36 - GAP, 0)}px`;
+      button.style.top = top;
+      button.style.bottom = 'auto';
+      archive.style.top = top;
+      archive.style.bottom = 'auto';
+    }
   }
 
   function sync() {
     timer = null;
     if (archiving) {
       // Facebook's bar went with select mode: Stop stays where Archive was until the run ends.
+      const shown = language();
+      archive.setAttribute('lang', shown.lang);
+      archive.setAttribute('dir', shown.dir);
       archive.textContent = t('Stop');
       archive.setAttribute('aria-busy', 'true');
       archive.hidden = false;
@@ -276,6 +292,11 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
       return;
     }
     mount();
+    const shown = language();
+    for (const el of [button, archive]) {
+      el.setAttribute('lang', shown.lang);
+      el.setAttribute('dir', shown.dir);
+    }
     button.textContent = words();
     if (running) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');

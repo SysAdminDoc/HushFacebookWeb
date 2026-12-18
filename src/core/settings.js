@@ -1067,7 +1067,8 @@ export function createSettings({ storage, features, log, version = 'dev', accoun
     },
     reset() {
       const previous = structuredClone(values);
-      const kept = Object.fromEntries(KEPT_ON_RESET.filter((key) => Object.hasOwn(values, key)).map((key) => [key, values[key]]));
+      const shown = shownSnapshot();
+      const kept = Object.fromEntries(KEPT_ON_RESET.filter((key) => Object.hasOwn(shown, key)).map((key) => [key, shown[key]]));
       return queueReplace(kept, { returnPrevious: true, fallbackPrevious: previous });
     },
     exportJson(now = new Date()) {
