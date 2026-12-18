@@ -8,7 +8,7 @@ export default {
   section: 'downloads',
   android: 'Download any reel',
   title: 'Download any reel',
-  description: 'Shows a Download button on reels when you point at them or Tab to them. Reels save in HD when Facebook has it, or you can pick smaller files or the sharpest copy Facebook streams.',
+  description: 'Shows a Download button on reels when you point at them or Tab to them. Reels save in HD when Facebook has it, or you can pick smaller files, the sharpest stream (often AV1), or audio only (.m4a).',
   default: true,
   needsPage: true,
   options: [QUALITY_OPTION],

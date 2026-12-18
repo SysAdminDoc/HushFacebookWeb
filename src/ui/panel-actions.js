@@ -53,9 +53,20 @@ export function createPanelActions(panel) {
     if (bulkChangePending()) return;
     const draft = control?.value;
     try {
+      const spec = settings.schema.get(key);
       if (control && !control.validity.valid) {
-        const spec = settings.schema.get(key);
         throw new TypeError(spec.type === 'number' ? t('Enter a number from {min} to {max}.', { min: spec.min, max: spec.max }) : t('Check this value and try again.'));
+      }
+      const problem = spec?.validate?.(value);
+      if (problem) {
+        if (control) {
+          drafts.set(key, draft);
+          fieldErrors.set(key, () => spec.validate(value));
+          freshErrors.add(key);
+        }
+        refreshChrome();
+        if (dialog.open) render();
+        return;
       }
       drafts.delete(key);
       fieldErrors.delete(key);

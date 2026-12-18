@@ -143,12 +143,12 @@ export default {
   section: 'comments',
   android: 'Default comment order',
   title: 'Default comment order',
-  description: "Opens comments in the order you pick instead of Most relevant. It works on a post's own page and when you open a post's comments from the feed. You can still change the order on any post.",
+  description: "Opens comments in the order you pick instead of Most relevant. All comments includes ones Facebook filters, and works on a post's own page or when you open comments from the feed. You can still change the order on any post.",
   default: false,
   options: [
     {
       key: 'order', type: 'select', label: 'Order', default: 'newest',
-      choices: [{ value: 'newest', label: 'Newest first' }, { value: 'all', label: 'All comments, including ones Facebook filters' }],
+      choices: [{ value: 'newest', label: 'Newest first' }, { value: 'all', label: 'All comments (unfiltered)' }],
     },
   ],
 

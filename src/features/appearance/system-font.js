@@ -4,6 +4,8 @@
 // all four at the computer's own interface font, or at a font you name, and sets it on <body>
 // for text that only inherits. Code blocks keep their monospace font.
 
+import { t } from '../../core/i18n.js';
+
 export const SYSTEM_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif';
 const FONT_VARS = ['--font-family-default', '--font-family-segoe', '--font-family-apple', '--font-family-system-fds'];
 
@@ -33,7 +35,10 @@ export default {
   description: "Draws Facebook's text in your computer's own interface font, or in a font you have installed.",
   default: false,
   options: [
-    { key: 'font', type: 'text', lines: 1, label: 'Or a font you have installed, by name', default: '', maxLength: 64 },
+    {
+      key: 'font', type: 'text', lines: 1, label: 'Or a font you have installed, by name', default: '', maxLength: 64,
+      validate: (value) => (String(value ?? '').trim() && !fontName(value) ? t('Enter a font name using letters, numbers, and spaces only.') : null),
+    },
   ],
   css: fontCss,
 };

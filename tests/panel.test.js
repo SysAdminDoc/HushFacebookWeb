@@ -3122,3 +3122,39 @@ test('failed resumeTab reverts power switch, toast dismissal preserves focus, an
     assert.equal(focusPanel.shadow.activeElement?.dataset?.key, expectedKey, `focus lands on ${expectedKey}`);
   }
 });
+
+test('accentColor.custom and systemFont.font show inline .field-error for invalid input', async () => {
+  const { default: accentColor } = await import('../src/features/appearance/accent.js');
+  const { default: systemFont } = await import('../src/features/appearance/system-font.js');
+  const { win, shadow, panel, settings } = setup({ features: [accentColor, systemFont] });
+  settings.set('accentColor', true);
+  settings.set('systemFont', true);
+  panel.open('appearance');
+
+  const colorInput = shadow.querySelector('[data-key="accentColor.custom"]');
+  colorInput.value = '#fff';
+  colorInput.dispatchEvent(new win.Event('change'));
+  await tick();
+  assert.match(shadow.querySelector('.field-error')?.textContent ?? '', /6-digit hex/);
+  assert.equal(settings.get('accentColor.custom'), '');
+
+  const colorInput2 = shadow.querySelector('[data-key="accentColor.custom"]');
+  colorInput2.value = '#7B3FE4';
+  colorInput2.dispatchEvent(new win.Event('change'));
+  await tick();
+  assert.equal(shadow.querySelector('.field-error'), null);
+  assert.equal(settings.get('accentColor.custom'), '#7B3FE4');
+
+  const fontInput = shadow.querySelector('[data-key="systemFont.font"]');
+  fontInput.value = 'Arial; }';
+  fontInput.dispatchEvent(new win.Event('change'));
+  await tick();
+  assert.match(shadow.querySelector('.field-error')?.textContent ?? '', /letters, numbers, and spaces/);
+  assert.equal(settings.get('systemFont.font'), '');
+
+  // Switching language re-renders the active .field-error in the new language.
+  settings.set('ui.language', 'ru');
+  await tick();
+  assert.match(shadow.querySelector('.field-error')?.textContent ?? '', /Введите название шрифта/);
+  setLanguage('en');
+});

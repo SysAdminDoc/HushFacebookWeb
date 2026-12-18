@@ -10,6 +10,7 @@
 // fill an icon's shape with the exact color, whatever color the icon was drawn in.
 
 import { whenBodyReady } from '../../core/env.js';
+import { t } from '../../core/i18n.js';
 import { chosenTheme } from './theme-palettes.js';
 
 export const ACCENTS = [
@@ -272,7 +273,10 @@ export default {
   default: false,
   options: [
     { key: 'color', type: 'select', label: 'Color', default: ACCENTS[0].value, choices: ACCENTS.map(({ value, label }) => ({ value, label })) },
-    { key: 'custom', type: 'text', lines: 1, label: 'Or your own color, like #7B3FE4', default: '', maxLength: 7 },
+    {
+      key: 'custom', type: 'text', lines: 1, label: 'Or your own color, like #7B3FE4', default: '', maxLength: 7,
+      validate: (value) => (String(value ?? '').trim() && !parseHex(value) ? t('Enter a 6-digit hex color like #7B3FE4.') : null),
+    },
   ],
   css: (get) => accentCss(chosenColor(get), accentSurfaces(get)),
 

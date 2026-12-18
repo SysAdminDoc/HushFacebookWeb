@@ -113,8 +113,12 @@ export function createPages(panel, panelActions) {
       disabled: bulkChangePending(),
       oninput: (event) => drafts.set(key, event.target.value),
     };
+    const errorText = () => {
+      const entry = fieldErrors.get(key);
+      return typeof entry === 'function' ? entry() : entry;
+    };
     const field = (control) => h('div', { class: 'field' }, h('label', null, dot ? h('span', null, t(option.label), dot) : t(option.label), control),
-      fieldErrors.has(key) ? h('p', { class: 'field-error', id: errorId, role: freshErrors.has(key) ? 'alert' : null, text: fieldErrors.get(key) }) : null);
+      fieldErrors.has(key) ? h('p', { class: 'field-error', id: errorId, role: freshErrors.has(key) ? 'alert' : null, text: errorText() }) : null);
     switch (option.type) {
       case 'toggle':
         return h('label', { class: 'option-toggle' }, toggle(key, option.label, { describedBy: dotId }), h('span', null, t(option.label), dot));

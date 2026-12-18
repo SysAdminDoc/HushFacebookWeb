@@ -9,7 +9,7 @@ export default {
   section: 'downloads',
   android: 'Download any video',
   title: 'Download any video',
-  description: 'Shows a Download button on videos in the feed and in Watch when you point at them or Tab to them. Videos save in HD when Facebook has it, or you can pick smaller files or the sharpest copy Facebook streams.',
+  description: 'Shows a Download button on videos in the feed and in Watch when you point at them or Tab to them. Videos save in HD when Facebook has it, or you can pick smaller files, the sharpest stream (often AV1), or audio only (.m4a).',
   default: false,
   needsPage: true,
   options: [QUALITY_OPTION],
