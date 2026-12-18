@@ -226,16 +226,25 @@ test('watchPostChecks stops retrying once a check is done, and retries until the
   const queue = [];
   const cancelled = [];
   const calls = [];
+  let bDone = false;
   watchPostChecks({
     posts, enabled: () => true, schedule: (fn) => queue.push(fn), cancel: (id) => cancelled.push(id),
-    check: (element) => { calls.push(element === a ? 'a' : 'b'); return element === a; },
+    check: (element) => { calls.push(element === a ? 'a' : 'b'); return element === a || bDone; },
   });
   listeners['post/add'][0]({ element: a });
+  assert.equal(queue.length, 0, 'a needs no retry timers once it finishes on the first pass');
   listeners['post/add'][0]({ element: b });
   assert.deepEqual(calls, ['a', 'b']);
-  assert.deepEqual(cancelled, [1, 2, 3], "a's retries are cancelled once it's done");
-  for (const fn of queue.slice(3)) fn();
-  assert.deepEqual(calls, ['a', 'b', 'b', 'b', 'b']);
+  assert.equal(queue.length, 3, 'b schedules its three retries');
+  queue[0]();
+  assert.deepEqual(calls, ['a', 'b', 'b']);
+  assert.deepEqual(cancelled, []);
+  bDone = true;
+  queue[1]();
+  assert.deepEqual(calls, ['a', 'b', 'b', 'b']);
+  assert.deepEqual(cancelled, [3], "b's remaining retry is cancelled once it's done");
+  queue[2]();
+  assert.deepEqual(calls, ['a', 'b', 'b', 'b']);
 });
 
 const shelf = (ids, extra = '') => `<div class="row shelf"><div><h3>Reels and short videos</h3>${ids.map((id) => `<a href="/reel/${id}/?s=feed">reel</a>`).join('')}${extra}</div></div>`;

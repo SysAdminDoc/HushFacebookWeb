@@ -201,23 +201,35 @@ export function markPlain(doc, { colored = true, details = true } = {}) {
 }
 
 // option(key) reads a choice, route() is the router's current route.
-export function createPlainMarker({ doc, enabled, option = () => true, route = () => null, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createPlainMarker({ doc, enabled, option = () => true, route = () => null, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   const sync = () => {
     timer = null;
     if (!enabled()) return;
     markPlain(doc, { colored: Boolean(option('coloredPosts')), details: Boolean(option('listDetails')) && onPeopleList(route()) });
   };
   const schedule = () => {
+    if (!enabled()) return;
     timer ??= setTimer(sync, DELAY);
   };
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
     },
     sync,
     schedule,
@@ -237,9 +249,17 @@ export default {
 
   setup({ doc, router, settings, diagnostics, enabled, option }) {
     const marker = createPlainMarker({ doc, enabled, option: (key) => option?.(key), route: () => router?.current() });
-    whenBodyReady(() => marker.start(), doc);
-    settings?.subscribe(() => marker.schedule());
-    router?.subscribe(() => marker.schedule());
+    const follow = () => {
+      if (!enabled()) {
+        marker.stop();
+        return;
+      }
+      whenBodyReady(() => { if (enabled()) marker.start(); }, doc);
+      marker.schedule();
+    };
+    whenBodyReady(() => { if (enabled()) marker.start(); }, doc);
+    settings?.subscribe(follow);
+    router?.subscribe(() => { if (enabled()) marker.schedule(); });
     diagnostics?.add('Plainer pages', () => {
       const { colored, detail } = marker.marked();
       return `colored posts ${colored}, list lines ${detail}`;

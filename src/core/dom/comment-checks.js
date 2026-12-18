@@ -56,20 +56,28 @@ export function watchCommentChecks({ doc, enabled, check }) {
       queued = true;
       frame(flush);
     });
-    whenRootReady(() => observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true }), doc);
+    whenRootReady(() => {
+      if (observer) observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true });
+    }, doc);
+  }
+
+  function stop() {
+    observer?.disconnect();
+    observer = null;
+    touched.clear();
   }
 
   return {
     // A fresh look at every comment, after the lists or the switch changed.
     recheckAll() {
       done = new WeakSet();
-      if (!enabled()) return;
+      if (!enabled()) {
+        stop();
+        return;
+      }
       start();
       for (const article of doc.querySelectorAll(ARTICLE)) run(article);
     },
-    stop() {
-      observer?.disconnect();
-      touched.clear();
-    },
+    stop,
   };
 }

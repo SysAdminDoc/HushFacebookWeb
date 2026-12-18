@@ -217,17 +217,25 @@ export function createPostTracker({ doc = globalThis.document, log } = {}) {
   }
 
   // Adds the candidates a changed node can affect: the post it sits in and any inside it.
-  function collect(root, found) {
+  // An already-identified post only needs rechecking when a link or candidate boundary changed.
+  function collect(root, found, recheckOwner = true) {
+    const node = root;
     if (root.nodeType !== 1) root = root.parentElement;
     if (!root?.isConnected) return;
     const owner = ownerOf(root);
-    if (owner) found.add(owner);
+    if (owner) {
+      const post = live.get(owner);
+      if (!post || post.id === null || recheckOwner || root === owner
+        || (node.nodeType === 1 && (node.matches('a[href]') || node.querySelector('a[href]') !== null))) {
+        found.add(owner);
+      }
+    }
     for (const element of root.querySelectorAll(CANDIDATE_SELECTOR)) found.add(element);
   }
 
   function scan(root) {
     const found = new Set();
-    collect(root, found);
+    collect(root, found, true);
     for (const element of found) consider(element);
   }
 
@@ -255,10 +263,10 @@ export function createPostTracker({ doc = globalThis.document, log } = {}) {
     const found = new Set();
     for (const record of records) {
       if (record.removedNodes.length) removals = true;
-      if (record.addedNodes.length) for (const node of record.addedNodes) collect(node, found);
+      if (record.addedNodes.length) for (const node of record.addedNodes) collect(node, found, false);
       else if (record.type === 'attributes') {
         release(record.target, found);
-        collect(record.target, found);
+        collect(record.target, found, true);
       }
     }
     if (removals) sweepRemovals();

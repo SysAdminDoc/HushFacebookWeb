@@ -19,7 +19,7 @@ test('the manifest runs the isolated half first, the page half in MAIN, at docum
   assert.deepEqual([isolated.js, isolated.world], [['isolated.js'], undefined]);
   assert.deepEqual([main.js, main.world, main.all_frames], [['main.js'], 'MAIN', false]);
   assert.deepEqual(gameIsolated.matches, ['https://*.apps.fbsbx.com/*']);
-  assert.deepEqual([gameMain.world, gameMain.all_frames], ['MAIN', true]);
+  assert.deepEqual([gameMain.js, gameMain.world, gameMain.all_frames], [['games-main.js'], 'MAIN', true]);
   for (const entry of manifest.content_scripts) assert.equal(entry.run_at, 'document_start');
 });
 

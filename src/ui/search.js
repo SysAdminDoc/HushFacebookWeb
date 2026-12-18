@@ -4,8 +4,10 @@
 // English words keep finding a setting in any language. A General row's {name} words come from
 // its vars. Only the script's own text is searched, nothing from Facebook.
 
-import { english, t } from '../core/i18n.js';
+import { english, language, t } from '../core/i18n.js';
 import { PAGES } from '../features/sections.js';
+
+const searchCache = new WeakMap();
 
 const fold = (text) => String(text ?? '')
   .toLowerCase()
@@ -26,12 +28,22 @@ const both = (text, vars) => {
 const optionText = (option) => [option.label, ...(option.keywords ?? [])].flatMap((text) => both(text));
 
 export function searchText(feature, sections) {
+  const lang = language().value;
+  let byFeature = searchCache.get(sections);
+  const cached = byFeature?.get(feature);
+  if (cached && cached.lang === lang) return cached.text;
   const section = sections.find((entry) => entry.id === feature.section);
   const page = PAGES.find((entry) => entry.id === section?.page)?.title;
   const options = (feature.options ?? []).filter((option) => !option.hidden)
     .flatMap((option) => [...optionText(option), ...(option.choices ?? []).flatMap((choice) => both(choice.label))]);
   const own = [feature.title, feature.description].flatMap((text) => both(text, feature.vars));
-  return fold([...own, ...both(section?.title), ...both(page), ...(feature.keywords ?? []).flatMap((text) => both(text)), ...options].join(' '));
+  const text = fold([...own, ...both(section?.title), ...both(page), ...(feature.keywords ?? []).flatMap((text) => both(text)), ...options].join(' '));
+  if (!byFeature) {
+    byFeature = new WeakMap();
+    searchCache.set(sections, byFeature);
+  }
+  byFeature.set(feature, { lang, text });
+  return text;
 }
 
 export function findFeatures(features, sections, query) {

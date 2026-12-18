@@ -1,7 +1,27 @@
 // The extension's service worker: saves photos and videos with chrome.downloads, and opens the
 // settings panel from the toolbar button. A classic script, so openSettings is a global the
 // live check can call the way a click would.
-/* global HfwWatched, HfwSeen */
+/* global HfwSchema, HfwWatched, HfwSeen */
+
+const {
+  BRIDGE_DOWNLOAD_KEY: DOWNLOAD_KEY,
+  BRIDGE_MAX_DOWNLOADS_PER_WINDOW: DOWNLOADS_PER_WINDOW,
+  BRIDGE_MAX_MESSAGE_BYTES: MESSAGE_MAX_BYTES,
+  BRIDGE_MAX_REQUESTS_PER_WINDOW: REQUESTS_PER_WINDOW,
+  BRIDGE_RATE_WINDOW: REQUEST_RATE_WINDOW,
+  FETCH_SAVE_MAX_BYTES,
+  STORAGE_REVISION_EPOCH_KEY,
+  STORAGE_REVISION_ORDER_KEY,
+  STORAGE_REVISIONS_KEY,
+  isRecord: isStorageRecord,
+  migrationReceipt,
+  onlyKeys,
+  receiptMutation,
+  settingsMutation,
+  takeRate,
+  utf8Bytes,
+  validStorageRevisions,
+} = HfwSchema;
 
 const FACEBOOK = ['www.facebook.com', 'web.facebook.com'];
 // Where the script's downloads come from: Facebook's media servers, never facebook.com, whose
@@ -13,12 +33,8 @@ const MEDIA_ENDING = /\.(?:mp4|m4v|webm|jpg|png|gif|webp|heic)$/i;
 // src/core/bridge.js BRIDGE_DOWNLOAD_KEY). Session storage keeps them while Chrome stops and
 // starts this worker, so the page that asked still hears how its download ended.
 const DOWNLOADS_KEY = 'hushfacebookWeb.downloads';
-const DOWNLOAD_KEY = /^[A-Za-z0-9-]{8,64}$/;
 const DOWNLOADS_KEPT = 64;
 const DOWNLOAD_KEPT_FOR = 24 * 60 * 60 * 1000;
-const STORAGE_REVISIONS_KEY = 'hushfacebookWeb.storageRevisions';
-const STORAGE_REVISION_EPOCH_KEY = '__epoch';
-const STORAGE_REVISION_ORDER_KEY = '__order';
 const PREFERENCE_KEY = /^settings(?:@[a-z0-9]+)?(?:\.migrated)?$/;
 const WATCHED_KEY = /^rememberWatched\.list@(?:[a-f0-9]{32}|signed-out)$/;
 const SETTINGS_KEY = /^settings(?:@[a-z0-9]+)?$/;
@@ -29,15 +45,6 @@ const CLAIM_PREFIX = 'claimed-by-';
 const PENDING_RECOVERY_KEY = 'hushfacebookWeb.pendingPreferenceRecovery';
 const DIRECT_STORAGE_RETRY_DELAYS = [50, 150];
 const FACEBOOK_ORIGINS = new Set(['https://www.facebook.com', 'https://web.facebook.com']);
-const MESSAGE_MAX_BYTES = 1536 * 1024;
-const VALUE_MAX_BYTES = 1024 * 1024;
-const REQUEST_RATE_WINDOW = 10000;
-const REQUESTS_PER_WINDOW = 120;
-const DOWNLOADS_PER_WINDOW = 8;
-// MAX_JOIN_BYTES in src/core/media-fetch.js: the most a fetch-save may transfer.
-const FETCH_SAVE_MAX_BYTES = 750e6;
-const SAFE_FIELD = /^(?!__proto__$|prototype$|constructor$)[A-Za-z][A-Za-z0-9._-]{0,127}$/;
-const MIGRATION_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 let storageMutationTail = Promise.resolve();
 const pendingStorageWrites = [];
 const pendingStorageRemovals = new Set();
@@ -45,28 +52,6 @@ const pendingDirectRecoveries = new Map();
 const deferredDirectChanges = new Map();
 let pendingDirectRecoveriesLoad = null;
 const senderRates = new Map();
-
-function utf8Bytes(value, max = VALUE_MAX_BYTES) {
-  let text;
-  try {
-    text = typeof value === 'string' ? value : JSON.stringify(value);
-  } catch {
-    return Infinity;
-  }
-  if (typeof text !== 'string' || text.length > max) return Infinity;
-  let bytes = 0;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    if (code < 0x80) bytes++;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) {
-      bytes += 4;
-      index++;
-    } else bytes += 3;
-    if (bytes > max) return bytes;
-  }
-  return bytes;
-}
 
 // A page Chrome prerenders (Facebook typed into the address bar) has a top frame whose frameId
 // isn't 0 until it's shown, and its content scripts load settings before then.
@@ -76,13 +61,6 @@ function trustedSender(sender) {
   if (!FACEBOOK_ORIGINS.has(sender.origin)) return false;
   const parsed = hostOf(sender.url);
   return parsed?.protocol === 'https:' && sender.origin === parsed.origin && FACEBOOK.includes(parsed.hostname);
-}
-
-function takeRate(list, limit, now) {
-  while (list.length && now - list[0] >= REQUEST_RATE_WINDOW) list.shift();
-  if (list.length >= limit) return false;
-  list.push(now);
-  return true;
 }
 
 function senderAllowedNow(sender, type, now = Date.now()) {
@@ -97,71 +75,8 @@ function senderAllowedNow(sender, type, now = Date.now()) {
     if (now - entry.touched >= REQUEST_RATE_WINDOW) senderRates.delete(name);
   }
   if (senderRates.size > 128) senderRates.delete(senderRates.keys().next().value);
-  return takeRate(rate.requests, REQUESTS_PER_WINDOW, now)
-    && ((type !== 'download' && type !== 'fetch-save') || takeRate(rate.downloads, DOWNLOADS_PER_WINDOW, now));
-}
-
-function onlyKeys(value, names) {
-  return isStorageRecord(value) && Object.keys(value).every((name) => names.includes(name));
-}
-
-// Custom CSS takes 50,000 characters, the longest text setting.
-function primitiveSetting(value) {
-  return typeof value === 'boolean'
-    || (typeof value === 'string' && value.length <= 65536)
-    || Number.isFinite(value);
-}
-
-function settingsRecord(value) {
-  return isStorageRecord(value)
-    && Object.keys(value).length <= 256
-    && Object.entries(value).every(([name, setting]) => SAFE_FIELD.test(name) && primitiveSetting(setting));
-}
-
-function migrationReceipt(value) {
-  return Array.isArray(value)
-    && value.length <= 128
-    && value.every((id) => typeof id === 'string' && MIGRATION_ID.test(id));
-}
-
-function conditionsRecord(value) {
-  return value === undefined || (
-    isStorageRecord(value)
-    && Object.keys(value).length <= 256
-    && Object.entries(value).every(([name, condition]) => (
-      SAFE_FIELD.test(name)
-      && isStorageRecord(condition)
-      && Object.keys(condition).every((field) => field === 'exists' || field === 'value')
-      && typeof condition.exists === 'boolean'
-      && (!condition.exists || primitiveSetting(condition.value))
-    ))
-  );
-}
-
-function settingsMutation(mutation) {
-  if (!onlyKeys(mutation, ['replace', 'initialize', 'set', 'remove', 'conditions', 'guard', 'guarded', 'migrationOwners', 'expected', 'removeRecord'])) return false;
-  if (mutation.removeRecord === true) {
-    return Object.keys(mutation).every((name) => name === 'removeRecord' || name === 'expected')
-      && (mutation.expected === undefined || settingsRecord(mutation.expected));
-  }
-  if (Object.hasOwn(mutation, 'replace') && !settingsRecord(mutation.replace)) return false;
-  if (Object.hasOwn(mutation, 'initialize') && !settingsRecord(mutation.initialize)) return false;
-  if (Object.hasOwn(mutation, 'expected') && !settingsRecord(mutation.expected)) return false;
-  if (mutation.set !== undefined && !settingsRecord(mutation.set)) return false;
-  if (mutation.remove !== undefined && (!Array.isArray(mutation.remove) || mutation.remove.length > 256 || mutation.remove.some((name) => !SAFE_FIELD.test(name)))) return false;
-  if (!conditionsRecord(mutation.conditions) || !conditionsRecord(mutation.guard)) return false;
-  if (mutation.guarded !== undefined && (!Array.isArray(mutation.guarded) || mutation.guarded.length > 256 || mutation.guarded.some((name) => !SAFE_FIELD.test(name)))) return false;
-  if (
-    mutation.migrationOwners !== undefined
-    && (!isStorageRecord(mutation.migrationOwners) || Object.entries(mutation.migrationOwners).some(([name, id]) => !SAFE_FIELD.test(name) || !MIGRATION_ID.test(id)))
-  ) return false;
-  return utf8Bytes(mutation) <= VALUE_MAX_BYTES;
-}
-
-function receiptMutation(mutation) {
-  return onlyKeys(mutation, ['union'])
-    && migrationReceipt(mutation.union)
-    && utf8Bytes(mutation) <= VALUE_MAX_BYTES;
+  return takeRate(rate.requests, REQUESTS_PER_WINDOW, now, REQUEST_RATE_WINDOW)
+    && ((type !== 'download' && type !== 'fetch-save') || takeRate(rate.downloads, DOWNLOADS_PER_WINDOW, now, REQUEST_RATE_WINDOW));
 }
 
 function validWorkerRequest(message) {
@@ -218,20 +133,6 @@ function validWorkerRequest(message) {
   return false;
 }
 
-function validStorageRevisions(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const epoch = value[STORAGE_REVISION_EPOCH_KEY];
-  const order = value[STORAGE_REVISION_ORDER_KEY];
-  if (typeof epoch !== 'string' || !epoch || !Number.isSafeInteger(order) || order < 0) return false;
-  return Object.entries(value).every(([name, revision]) => (
-    name === STORAGE_REVISION_EPOCH_KEY
-      ? typeof revision === 'string' && revision.length > 0
-      : name === STORAGE_REVISION_ORDER_KEY
-        ? Number.isSafeInteger(revision) && revision >= 0
-        : Number.isSafeInteger(revision) && revision >= 0 && revision <= order
-  ));
-}
-
 function sameStorageRevisions(left, right) {
   if (left === undefined || right === undefined) return left === right;
   try {
@@ -249,10 +150,6 @@ function sameStorageValue(left, right) {
   } catch {
     return false;
   }
-}
-
-function isStorageRecord(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function loadPendingDirectRecoveries() {

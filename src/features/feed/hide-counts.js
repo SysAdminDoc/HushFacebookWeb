@@ -301,8 +301,9 @@ export function markReactionButtons(doc) {
 
 // buttons() says whether either Like and React choice is on. Off, nothing looks for them and any
 // marks left come off.
-export function createCountHider({ doc, enabled, buttons = () => true, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createCountHider({ doc, enabled, buttons = () => true, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   const sync = () => {
     timer = null;
     if (!enabled()) return;
@@ -311,15 +312,26 @@ export function createCountHider({ doc, enabled, buttons = () => true, setTimer 
     else for (const node of doc.querySelectorAll(`[${BUTTONS}]`)) node.removeAttribute(BUTTONS);
   };
   const schedule = () => {
+    if (!enabled()) return;
     timer ??= setTimer(sync, DELAY);
   };
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
     },
     sync,
     schedule,
@@ -344,8 +356,16 @@ export default {
   setup({ doc, settings, diagnostics, enabled, option }) {
     const buttons = () => BUTTON_KINDS.some(({ option: key }) => option?.(key));
     const hider = createCountHider({ doc, enabled, buttons });
-    whenBodyReady(() => hider.start(), doc);
-    settings?.subscribe(() => hider.schedule());
+    const follow = () => {
+      if (!enabled()) {
+        hider.stop();
+        return;
+      }
+      whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
+      hider.schedule();
+    };
+    whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
+    settings?.subscribe(follow);
     diagnostics?.add('Post and reel counts hidden', () => {
       const { post, preview, comment, reel } = hider.marked();
       return `posts ${post}, previews ${preview}, comments ${comment}, reels ${reel}`;

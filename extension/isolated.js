@@ -4,6 +4,7 @@
 // not authentication. The first well-formed hello only chooses a route; document-derived
 // capabilities, validation and bounds protect it even when the page chooses that route first.
 
+import { HELLO_ISOLATED, HELLO_MAIN, channelNames } from '../src/core/bridge.js';
 import {
   BRIDGE_DOWNLOAD_KEY,
   BRIDGE_MAX_DOWNLOADS_PER_WINDOW,
@@ -13,19 +14,26 @@ import {
   BRIDGE_MAX_VALUE_BYTES,
   BRIDGE_MAX_WRITES_PER_WINDOW,
   BRIDGE_RATE_WINDOW,
-  HELLO_ISOLATED,
-  HELLO_MAIN,
+  FETCH_SAVE_MAX_BYTES,
+  SAFE_FIELD,
   STORAGE_REVISION_EPOCH_KEY,
   STORAGE_REVISION_ORDER_KEY,
   STORAGE_REVISIONS_KEY,
-  channelNames,
+  isRecord,
+  jsonBytes,
+  migrationReceipt,
+  onlyKeys,
+  receiptMutation,
+  settingsMutation,
+  settingsRecord,
   storageRevisionEpoch,
+  takeRate,
   validStorageRevisions,
-} from '../src/core/bridge.js';
+} from '../src/core/storage-schema.js';
 import { ACTIVITY_KEYS, activityKeyFor } from '../src/core/activity.js';
 import { applyWatchedOperation, validWatchedOperation, validWatchedRecord, WATCHED_KEY } from '../src/core/watched.js';
 import { applySeenOperation, seenClearKey, validSeenBarrier, validSeenOperation } from '../src/core/seen.js';
-import { accountFromCookie, claimFor, legacyStorageKeyFor, storageKeyFor } from '../src/core/settings.js';
+import { accountFromCookie, claimFor, legacyStorageKeyFor, storageKeyFor } from '../src/core/account-keys.js';
 
 const SECRET = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const REVISION_WAIT = 5000;
@@ -33,11 +41,7 @@ const STORAGE_READ_RETRY_DELAYS = [50, 150];
 const FACEBOOK = new Set(['www.facebook.com', 'web.facebook.com']);
 const GAME_KEY = 'instantGamesAds.enabled';
 const READ_ONLY_KEY = 'extensionUpdate';
-const SAFE_FIELD = /^(?!__proto__$|prototype$|constructor$)[A-Za-z][A-Za-z0-9._-]{0,127}$/;
-const MIGRATION_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 const UPDATE_VERSION = /^\d+(?:\.\d+)*$/;
-// Custom CSS takes 50,000 characters, the longest text setting.
-const SETTING_TEXT_MAX = 65536;
 const encoder = new TextEncoder();
 // This value comes from the isolated extension API, never from a page message.
 const activityContext = chrome.extension?.inIncognitoContext === true ? 'private'
@@ -55,33 +59,8 @@ const retiredStorageEpochs = new Set();
 const observedRevisionOrders = new Map();
 const revisionWaiters = new Set();
 
-const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const jsonBytes = (value, max = BRIDGE_MAX_VALUE_BYTES) => {
-  try {
-    const text = JSON.stringify(value);
-    if (typeof text !== 'string' || text.length > max) return Infinity;
-    return encoder.encode(text).byteLength;
-  } catch {
-    return Infinity;
-  }
-};
 const boundedString = (value, max = 20000) => typeof value === 'string' && value.length <= max;
 const finite = (value, min = -Infinity, max = Infinity) => Number.isFinite(value) && value >= min && value <= max;
-const primitiveSetting = (value) => (
-  typeof value === 'boolean'
-  || boundedString(value, SETTING_TEXT_MAX)
-  || finite(value)
-);
-const settingsRecord = (value) => (
-  isRecord(value)
-  && Object.keys(value).length <= 256
-  && Object.entries(value).every(([name, setting]) => SAFE_FIELD.test(name) && primitiveSetting(setting))
-);
-const migrationReceipt = (value) => (
-  Array.isArray(value)
-  && value.length <= 128
-  && value.every((id) => typeof id === 'string' && MIGRATION_ID.test(id))
-);
 // The stores keep 5,000 seen posts and 200 positions, but a record over that is still read, so a
 // late prune can't hide the whole history and let the next save write over it.
 const seenRecord = (value) => (
@@ -286,47 +265,6 @@ const visibleStorage = (saved) => {
   return result;
 };
 
-const onlyKeys = (value, names) => (
-  isRecord(value) && Object.keys(value).every((name) => names.includes(name))
-);
-const conditionsRecord = (value) => (
-  value === undefined
-  || (
-    isRecord(value)
-    && Object.keys(value).length <= 256
-    && Object.entries(value).every(([name, condition]) => (
-      SAFE_FIELD.test(name)
-      && isRecord(condition)
-      && Object.keys(condition).every((field) => field === 'exists' || field === 'value')
-      && typeof condition.exists === 'boolean'
-      && (!condition.exists || primitiveSetting(condition.value))
-    ))
-  )
-);
-const settingsMutation = (mutation) => {
-  if (!onlyKeys(mutation, ['replace', 'initialize', 'set', 'remove', 'conditions', 'guard', 'guarded', 'migrationOwners', 'expected', 'removeRecord'])) return false;
-  if (mutation.removeRecord === true) {
-    return Object.keys(mutation).every((name) => name === 'removeRecord' || name === 'expected')
-      && (mutation.expected === undefined || settingsRecord(mutation.expected));
-  }
-  if (Object.hasOwn(mutation, 'replace') && !settingsRecord(mutation.replace)) return false;
-  if (Object.hasOwn(mutation, 'initialize') && !settingsRecord(mutation.initialize)) return false;
-  if (Object.hasOwn(mutation, 'expected') && !settingsRecord(mutation.expected)) return false;
-  if (mutation.set !== undefined && !settingsRecord(mutation.set)) return false;
-  if (mutation.remove !== undefined && (!Array.isArray(mutation.remove) || mutation.remove.length > 256 || mutation.remove.some((name) => !SAFE_FIELD.test(name)))) return false;
-  if (!conditionsRecord(mutation.conditions) || !conditionsRecord(mutation.guard)) return false;
-  if (mutation.guarded !== undefined && (!Array.isArray(mutation.guarded) || mutation.guarded.length > 256 || mutation.guarded.some((name) => !SAFE_FIELD.test(name)))) return false;
-  if (
-    mutation.migrationOwners !== undefined
-    && (!isRecord(mutation.migrationOwners) || Object.entries(mutation.migrationOwners).some(([name, id]) => !SAFE_FIELD.test(name) || !MIGRATION_ID.test(id)))
-  ) return false;
-  return jsonBytes(mutation) <= BRIDGE_MAX_VALUE_BYTES;
-};
-const receiptMutation = (mutation) => (
-  onlyKeys(mutation, ['union'])
-  && migrationReceipt(mutation.union)
-  && jsonBytes(mutation) <= BRIDGE_MAX_VALUE_BYTES
-);
 const validStorageRequest = (type, payload) => {
   if (!isRecord(payload) || !matchesCapturedAccount()) return false;
   if (type === 'storage:load') return Object.keys(payload).length === 0 && storageAccess.kind !== 'none';
@@ -382,10 +320,6 @@ const validStorageRequest = (type, payload) => {
 const validDownloadKey = (key) => typeof key === 'string' && BRIDGE_DOWNLOAD_KEY.test(key);
 const downloadAddress = (url) => boundedString(url, 8192) && url.length > 0;
 const downloadName = (name) => boundedString(name, 512) && name.length > 0;
-// A fetch-save carries a JPEG's address or a video's picture and sound, and the transfer limit:
-// at most MAX_JOIN_BYTES (src/core/media-fetch.js), kept here as a number so this script doesn't
-// take in the file code that sits beside it.
-const FETCH_SAVE_MAX_BYTES = 750e6;
 const fetchSaveRequest = (payload) => (
   onlyKeys(payload, ['url', 'parts', 'name', 'key', 'byteLimit'])
   && (Object.hasOwn(payload, 'parts')
@@ -419,12 +353,7 @@ const activeRequests = new Set();
 const requestTimes = [];
 const writeTimes = [];
 const downloadTimes = [];
-const takeQuota = (times, limit, now = Date.now()) => {
-  while (times.length && now - times[0] >= BRIDGE_RATE_WINDOW) times.shift();
-  if (times.length >= limit) return false;
-  times.push(now);
-  return true;
-};
+const takeQuota = (times, limit, now = Date.now()) => takeRate(times, limit, now, BRIDGE_RATE_WINDOW);
 const requestAllowedNow = (type) => {
   if (type === 'download' || type === 'fetch-save') return takeQuota(downloadTimes, BRIDGE_MAX_DOWNLOADS_PER_WINDOW);
   if (type === 'storage:set' || type === 'storage:remove') return takeQuota(writeTimes, BRIDGE_MAX_WRITES_PER_WINDOW);

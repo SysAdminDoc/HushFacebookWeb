@@ -24,11 +24,13 @@ export function watchPostChecks({ posts, enabled, check, retries = RETRIES, sche
 
   function track({ element }) {
     forget(element);
+    if (!enabled()) return;
+    run(element);
+    if (done.has(element) || !element.isConnected) return;
     timers.set(element, retries.map((delay) => schedule(() => {
       timers.get(element)?.shift();
       run(element);
     }, delay)));
-    run(element);
   }
 
   const stops = [

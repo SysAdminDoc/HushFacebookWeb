@@ -46,9 +46,14 @@ console.log(`Built ${fileName}.user.js v${pkg.version} (${kib(script)})`);
 const notice = `// HushFacebook Web v${pkg.version}. Source: https://github.com/SysAdminDoc/HushFacebookWeb\n`;
 const parts = {
   'main.js': await bundle('src/main.js', { banner: notice, target: 'extension' }),
+  'games-main.js': await bundle('src/games-main.js', { banner: notice, target: 'extension' }),
   'isolated.js': await bundle('extension/isolated.js', { banner: notice, target: 'extension' }),
-  // A shared history prelude, then the classic worker whose globals live checks call.
-  'background.js': notice + await bundle('src/core/watched.js', { globalName: 'HfwWatched' }) + await bundle('src/core/seen.js', { globalName: 'HfwSeen' }) + await readFile(new URL('extension/background.js', root), 'utf8'),
+  // Shared schema and history preludes, then the classic worker whose globals live checks call.
+  'background.js': notice
+    + await bundle('src/core/storage-schema.js', { globalName: 'HfwSchema' })
+    + await bundle('src/core/watched.js', { globalName: 'HfwWatched' })
+    + await bundle('src/core/seen.js', { globalName: 'HfwSeen' })
+    + await readFile(new URL('extension/background.js', root), 'utf8'),
   'manifest.json': `${JSON.stringify(extensionManifest(pkg), null, 2)}\n`,
 };
 // Chrome alone fetches saves outside the page, in an offscreen document (Firefox has none).

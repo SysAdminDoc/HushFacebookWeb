@@ -71,11 +71,21 @@ export function fetchBlob(url, { request, win, timeout, type = 'blob', budget, p
   }
   const controller = new (win.AbortController ?? AbortController)();
   let reader = null;
+  let timedOut = false;
+  let timer = null;
   const abort = () => {
+    clearTimeout(timer);
     controller.abort();
     try { reader?.cancel().catch(() => {}); } catch { /* The body may already be released. */ }
   };
-  const done = Promise.resolve(win.fetch(url, { credentials: 'omit', signal: controller.signal, ...(cache ? { cache } : {}) })).then(async (response) => {
+  const pending = Promise.resolve(win.fetch(url, { credentials: 'omit', signal: controller.signal, ...(cache ? { cache } : {}) }));
+  if (Number.isFinite(timeout) && timeout > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, timeout);
+  }
+  const done = pending.then(async (response) => {
     if (!response.ok) throw new Error(`the server answered ${response.status}`);
     if (budget) {
       if (typeof response.body?.getReader !== 'function') throw new Error("this browser can't read the video as a stream");
@@ -110,6 +120,11 @@ export function fetchBlob(url, { request, win, timeout, type = 'blob', budget, p
       }
     }
     return type === 'arraybuffer' ? response.arrayBuffer() : response.blob();
+  }).catch((error) => {
+    if (timedOut) throw new Error('it took too long', { cause: error });
+    throw error;
+  }).finally(() => {
+    clearTimeout(timer);
   });
   return { done, abort };
 }

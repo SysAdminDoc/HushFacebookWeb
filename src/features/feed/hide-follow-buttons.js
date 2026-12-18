@@ -214,8 +214,9 @@ export function markPageButtons(doc, kinds = PAGE_KINDS) {
 }
 
 // kinds() lists the page-wide kinds whose choice is on.
-export function createFollowHider({ doc, enabled, kinds = () => [], setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createFollowHider({ doc, enabled, kinds = () => [], setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   let marked = 0;
   const sync = () => {
     timer = null;
@@ -224,15 +225,26 @@ export function createFollowHider({ doc, enabled, kinds = () => [], setTimer = (
     markPageButtons(doc, kinds());
   };
   const schedule = () => {
+    if (!enabled()) return;
     timer ??= setTimer(sync, DELAY);
   };
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
     },
     sync,
     schedule,
@@ -254,9 +266,16 @@ export default {
   setup({ doc, settings, diagnostics, enabled, option }) {
     const kinds = () => KINDS.filter(({ kind, option: key }) => PAGE_KINDS.includes(kind) && option?.(key)).map(({ kind }) => kind);
     const hider = createFollowHider({ doc, enabled, kinds });
-    const begin = () => hider.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => hider.schedule());
+    const follow = () => {
+      if (!enabled()) {
+        hider.stop();
+        return;
+      }
+      whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
+      hider.schedule();
+    };
+    whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
+    settings?.subscribe(follow);
     diagnostics?.add('Follow buttons hidden', () => {
       const { friend, follow, subscribe } = hider.tally();
       return `posts ${hider.marked()}, add friend ${friend}, follow ${follow}, subscribe ${subscribe}`;

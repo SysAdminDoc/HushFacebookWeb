@@ -108,9 +108,15 @@ export function t(template, vars) {
   return fill(typeof translated === 'string' ? translated : template, vars);
 }
 
+const PLURAL_RULES = new Map();
 // The form a language uses for this count, or its other form when the catalog lacks that one.
 export function pluralForm(forms, count, lang) {
-  const form = forms[new Intl.PluralRules(lang).select(count)] ?? forms.other;
+  let rules = PLURAL_RULES.get(lang);
+  if (!rules) {
+    rules = new Intl.PluralRules(lang);
+    PLURAL_RULES.set(lang, rules);
+  }
+  const form = forms[rules.select(count)] ?? forms.other;
   return typeof form === 'string' ? form : null;
 }
 

@@ -11,9 +11,9 @@ const ICONS = Object.fromEntries([16, 32, 48, 128].map((size) => [size, `icons/i
 
 // Both halves at document_start, the isolated one first. The page half has to run in Facebook's
 // own window, before Facebook's scripts, so its hooks see their requests. Games run in frames.
-const scripts = (pages, frames) => [
+const scripts = (pages, frames, mainFile = 'main.js') => [
   { matches: pages, js: ['isolated.js'], run_at: 'document_start', all_frames: frames },
-  { matches: pages, js: ['main.js'], run_at: 'document_start', all_frames: frames, world: 'MAIN' },
+  { matches: pages, js: [mainFile], run_at: 'document_start', all_frames: frames, world: 'MAIN' },
 ];
 
 // The add-on id Firefox keeps the extension's storage under. It must never change.
@@ -48,6 +48,6 @@ export function extensionManifest(pkg, { browser = 'chrome' } = {}) {
     // documents, so there the page fetches it as before.
     permissions: ['storage', 'downloads', 'activeTab', 'alarms', ...(firefox ? [] : ['offscreen'])],
     ...(firefox ? {} : { host_permissions: ['https://*.fbcdn.net/*'] }),
-    content_scripts: [...scripts(FACEBOOK, false), ...scripts(GAMES, true)],
+    content_scripts: [...scripts(FACEBOOK, false), ...scripts(GAMES, true, 'games-main.js')],
   };
 }

@@ -30,8 +30,12 @@ export function renderFeatureCss(features, settings, log, base = []) {
 export function mountFeatureStyles({ features, settings, log, doc = document, base = [] }) {
   const style = doc.createElement('style');
   style.dataset.hushfacebookWeb = 'features';
+  let last = null;
   const render = () => {
-    style.textContent = renderFeatureCss(features, settings, log, base);
+    const next = renderFeatureCss(features, settings, log, base);
+    if (next === last) return;
+    last = next;
+    style.textContent = next;
   };
   render();
   whenRootReady(() => (doc.head ?? doc.documentElement).append(style), doc);

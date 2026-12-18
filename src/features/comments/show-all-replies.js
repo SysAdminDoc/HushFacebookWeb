@@ -158,7 +158,7 @@ export default {
   description: "Opens every folded reply and Facebook's hidden comments, so you don't have to click View replies. It works on a post's own page and when you open a post's comments from the feed.",
   default: false,
 
-  setup({ doc, win, router, diagnostics, enabled }) {
+  setup({ doc, win, router, settings, diagnostics, enabled }) {
     let opened = 0;
     const expander = createReplyExpander({
       doc, win: win ?? globalThis, enabled,
@@ -172,9 +172,24 @@ export default {
       },
     });
     diagnostics?.add('Reply threads opened', () => String(opened));
-    const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer(() => expander.wake());
-    const begin = () => observer.observe(doc.body, { childList: true, subtree: true });
-    whenBodyReady(begin, doc);
+    let observer = null;
+    const start = () => {
+      if (observer || !doc.body) return;
+      const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
+      observer = new Observer(() => expander.wake());
+      observer.observe(doc.body, { childList: true, subtree: true });
+      expander.wake();
+    };
+    const stop = () => {
+      observer?.disconnect();
+      observer = null;
+      expander.stop();
+    };
+    const follow = () => {
+      if (enabled()) whenBodyReady(() => { if (enabled()) start(); }, doc);
+      else stop();
+    };
+    follow();
+    settings?.subscribe(follow);
   },
 };

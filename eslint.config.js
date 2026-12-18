@@ -6,6 +6,12 @@ export default [
   { ignores: ['dist/', 'node_modules/', 'coverage/', '.claude/', 'captures/', '.mockups/'] },
   js.configs.recommended,
   {
+    rules: {
+      eqeqeq: ['error', 'smart'],
+      'no-duplicate-imports': 'error',
+    },
+  },
+  {
     files: ['src/**/*.js'],
     languageOptions: {
       ecmaVersion: 2025,

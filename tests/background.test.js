@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { availableUpdate, UPDATE_KEY, updateStatus } from '../src/core/extension.js';
 import { createMemoryStorage } from '../src/core/storage.js';
+import * as HfwSchema from '../src/core/storage-schema.js';
 import * as HfwWatched from '../src/core/watched.js';
 import * as HfwSeen from '../src/core/seen.js';
 
@@ -200,6 +201,7 @@ function worker({ version = '0.0.4', saved = {}, session = {}, release = null, t
     };
   };
   const context = vm.createContext({
+    HfwSchema,
     HfwWatched,
     HfwSeen,
     chrome,

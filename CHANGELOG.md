@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.0.65 (2026-12-18, unreleased)
 
+* Scrolling and page updates are lighter. Switched-off post checks no longer schedule retry timers for every post, switched-off DOM watchers (Hide counts, Hide Follow and Join buttons, Plainer pages, Show every reply, and comment filters) stop watching the page while off, and the `JSON.parse` hook skips disabled and off-surface rules before scanning text. The post tracker skips link rescans on unrelated mutations inside known posts, the ad label cache stops reading past short labels, settings search caches folded text per language, and feature styles skip rewriting unchanged CSS.
+* In the browser extension, Instant Games frames now load a small game-only script (`games-main.js`) instead of Facebook's full 1.8 MB bundle.
+* Direct `fetch` file downloads now honor their timeout setting just like userscript manager requests do.
+* **Tooling:** Added GitHub Actions CI (`.github/workflows/ci.yml`), `npm run bump`, stricter ESLint rules (`eqeqeq` and `no-duplicate-imports`), and expanded `scripts/check-versions.mjs` to check `package-lock.json`, README's version line, and `re2js` notices (updated to 2.11.0). Consolidated duplicated storage schemas into `src/core/storage-schema.js`, extracted `src/core/account-keys.js`, and split `src/core/net/hooks.js` into `startup-gate.js` and `xhr.js`.
 * **Tooling:** The release walk's 15 minute budget counts only the walk now. It used to count the wait for other jobs in the build queue too, so v0.0.64's 10 minute walk read as 19. Preflight's budget is two minutes, since the suite has doubled while each test runs as fast as before.
 
 ## v0.0.64 (2026-12-12)

@@ -16,10 +16,30 @@ export function createLabelCache({ doc = globalThis.document, max = 500 } = {}) 
   const texts = new Map();
   let observer = null;
 
+  // Reads only enough text nodes to prove the element's text fits within MAX_TEXT, so a
+  // container with a generated id doesn't serialize its whole subtree.
+  function shortText(element) {
+    const owner = element.ownerDocument;
+    if (!owner?.createTreeWalker) {
+      const text = normalizeText(element.textContent);
+      return text.length <= MAX_TEXT ? text : '';
+    }
+    const walker = owner.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */);
+    let raw = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const value = node.nodeValue;
+      if (!value) continue;
+      raw += value;
+      if (raw.length > MAX_TEXT * 2 && normalizeText(raw).length > MAX_TEXT) return '';
+    }
+    const text = normalizeText(raw);
+    return text.length <= MAX_TEXT ? text : '';
+  }
+
   function record(element) {
     if (!element.id) return;
-    const text = normalizeText(element.textContent);
-    if (!text || text.length > MAX_TEXT) return;
+    const text = shortText(element);
+    if (!text) return;
     texts.delete(element.id);
     texts.set(element.id, text);
     if (texts.size > max) texts.delete(texts.keys().next().value);

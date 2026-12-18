@@ -9,30 +9,41 @@
 // since objects don't cross between the two worlds, and the DOM functions used are taken before
 // Facebook can wrap them.
 
-export const HELLO_MAIN = 'hushfacebook-web:hello-main';
 import { mergeSeenBarriers, validSeenBarrier } from './seen.js';
-export const HELLO_ISOLATED = 'hushfacebook-web:hello-isolated';
-export const STORAGE_REVISIONS_KEY = 'hushfacebookWeb.storageRevisions';
-export const STORAGE_REVISION_EPOCH_KEY = '__epoch';
-export const STORAGE_REVISION_ORDER_KEY = '__order';
-export const validStorageRevisions = (value) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const epoch = value[STORAGE_REVISION_EPOCH_KEY];
-  const order = value[STORAGE_REVISION_ORDER_KEY];
-  if (typeof epoch !== 'string' || !epoch || !Number.isSafeInteger(order) || order < 0) return false;
-  return Object.entries(value).every(([key, revision]) => (
-    key === STORAGE_REVISION_EPOCH_KEY
-      ? typeof revision === 'string' && revision.length > 0
-      : key === STORAGE_REVISION_ORDER_KEY
-        ? Number.isSafeInteger(revision) && revision >= 0
-        : Number.isSafeInteger(revision) && revision >= 0 && revision <= order
-  ));
+import {
+  BRIDGE_DOWNLOAD_KEY,
+  BRIDGE_MAX_DOWNLOADS_PER_WINDOW,
+  BRIDGE_MAX_MESSAGE_BYTES,
+  BRIDGE_MAX_PENDING,
+  BRIDGE_MAX_REQUESTS_PER_WINDOW,
+  BRIDGE_MAX_VALUE_BYTES,
+  BRIDGE_MAX_WRITES_PER_WINDOW,
+  BRIDGE_RATE_WINDOW,
+  STORAGE_REVISION_EPOCH_KEY,
+  STORAGE_REVISION_ORDER_KEY,
+  STORAGE_REVISIONS_KEY,
+  storageRevisionEpoch,
+  validStorageRevisions,
+} from './storage-schema.js';
+
+export {
+  BRIDGE_DOWNLOAD_KEY,
+  BRIDGE_MAX_DOWNLOADS_PER_WINDOW,
+  BRIDGE_MAX_MESSAGE_BYTES,
+  BRIDGE_MAX_PENDING,
+  BRIDGE_MAX_REQUESTS_PER_WINDOW,
+  BRIDGE_MAX_VALUE_BYTES,
+  BRIDGE_MAX_WRITES_PER_WINDOW,
+  BRIDGE_RATE_WINDOW,
+  STORAGE_REVISION_EPOCH_KEY,
+  STORAGE_REVISION_ORDER_KEY,
+  STORAGE_REVISIONS_KEY,
+  storageRevisionEpoch,
+  validStorageRevisions,
 };
-export const storageRevisionEpoch = (value) => (
-  validStorageRevisions(value) && typeof value[STORAGE_REVISION_EPOCH_KEY] === 'string'
-    ? value[STORAGE_REVISION_EPOCH_KEY]
-    : null
-);
+
+export const HELLO_MAIN = 'hushfacebook-web:hello-main';
+export const HELLO_ISOLATED = 'hushfacebook-web:hello-isolated';
 export const channelNames = (secret) => ({ toIsolated: `hushfacebook-web:${secret}:in`, toMain: `hushfacebook-web:${secret}:out` });
 
 const TIMEOUT = 15000;
@@ -46,25 +57,15 @@ const WRITE_FAILED = {
 export const EXTENSION_RELOADED = 'EXTENSION_RELOADED';
 // True once a storage (createBridgeStorage's) found the extension gone from this tab.
 export const extensionReloaded = (storage) => storage?.status?.().error?.code === EXTENSION_RELOADED;
-export const BRIDGE_MAX_PENDING = 64;
-export const BRIDGE_MAX_MESSAGE_BYTES = 1536 * 1024;
-export const BRIDGE_MAX_VALUE_BYTES = 1024 * 1024;
-export const BRIDGE_RATE_WINDOW = 10000;
-export const BRIDGE_MAX_REQUESTS_PER_WINDOW = 120;
-// Remembered volume writes on every volumechange, so a slider drag runs near 60 a second.
-export const BRIDGE_MAX_WRITES_PER_WINDOW = 600;
-export const BRIDGE_MAX_DOWNLOADS_PER_WINDOW = 8;
-// A page's name for one of its downloads (a UUID). The background keeps the same pattern.
-export const BRIDGE_DOWNLOAD_KEY = /^[A-Za-z0-9-]{8,64}$/;
 // The browser takes a download once the server starts answering, which a slow one can delay. A
 // fetch-save is answered once the extension's own fetch has started.
 const DOWNLOAD_ANSWER_WITHIN = 60000;
 // Taken when the bundle loads, before the script's own JSON.parse hook or Facebook's code.
 const { stringify } = JSON;
-const Encoder = TextEncoder;
+const utf8 = new TextEncoder();
 const serializedBytes = (text) => {
   if (text.length > BRIDGE_MAX_MESSAGE_BYTES) return BRIDGE_MAX_MESSAGE_BYTES + 1;
-  return new Encoder().encode(text).byteLength;
+  return utf8.encode(text).byteLength;
 };
 
 export function connectBridge({
