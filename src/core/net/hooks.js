@@ -444,8 +444,8 @@ function keepResponseFacts(win, response, facts) {
   return response;
 }
 
-// Facebook calls JSON.parse constantly, so the marker check (a substring search) runs
-// before anything else and most calls return untouched. A call with a reviver is left alone:
+// Facebook calls JSON.parse constantly, so only the rules that are on for inline JSON get the
+// marker check (a substring search), and most calls return untouched. A call with a reviver is left alone:
 // the reviver has already seen every value as it was built, and editing after it would hand
 // back what it never saw.
 function patchJsonParse(win, { active, responseRules, onError, handled, patch }) {
