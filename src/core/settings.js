@@ -688,7 +688,7 @@ export function createSettings({ storage, features, log, version = 'dev', accoun
     const changed = changedKeys(before, values);
     if (changed.length) notify(changed);
     resolveWaiters(operation.waiters, migrationPrevious(previous, operation.internal, completedBefore));
-    if (drafts.size) flush();
+    if (drafts.size || pendingInternal) flush();
     else settleSave();
   };
   const receiptFailed = (error, raw, operation) => {

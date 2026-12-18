@@ -280,9 +280,10 @@ export function boot({ win, doc, access, own = globalThis, features = allFeature
 
   // Daily jobs wait until the page has settled and the page's copy of the check is read.
   const tasks = createDailyTasks({ storage, log });
-  const mirror = pageMirror(own);
+  const runDailyTasks = storage.kind === 'extension' || activity.context() === 'normal';
+  const mirror = runDailyTasks ? pageMirror(own) : null;
   scheduleStorageCheck({ tasks, storage, mirror, log, toast, diagnostics });
-  setTimeout(() => whenMirrorReady(mirror, () => tasks.runDue()), 8000);
+  if (runDailyTasks) setTimeout(() => whenMirrorReady(mirror, () => tasks.runDue()), 8000);
 
   // The extension can't update itself, so General says how its release check went, and a newer
   // release gets one toast.

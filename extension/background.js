@@ -10,10 +10,12 @@ const {
   BRIDGE_MAX_REQUESTS_PER_WINDOW: REQUESTS_PER_WINDOW,
   BRIDGE_RATE_WINDOW: REQUEST_RATE_WINDOW,
   FETCH_SAVE_MAX_BYTES,
+  SEEN_MAX_BYTES,
   STORAGE_REVISION_EPOCH_KEY,
   STORAGE_REVISION_ORDER_KEY,
   STORAGE_REVISIONS_KEY,
   isRecord: isStorageRecord,
+  jsonBytes,
   migrationReceipt,
   onlyKeys,
   receiptMutation,
@@ -87,7 +89,11 @@ function validWorkerRequest(message) {
   if (message.type === 'storage:mutate') {
     if (!onlyKeys(message, ['type', 'key', 'mutation', 'generation', 'baseRevisions'])) return false;
     if (WATCHED_KEY.test(message.key)) return onlyKeys(message.mutation, ['watched']) && HfwWatched.validWatchedOperation(message.mutation.watched);
-    if (HfwSeen.seenStorageKey(message.key)) return onlyKeys(message.mutation, ['seen']) && HfwSeen.validSeenOperation(message.mutation.seen);
+    if (HfwSeen.seenStorageKey(message.key)) {
+      return onlyKeys(message.mutation, ['seen'])
+        && HfwSeen.validSeenOperation(message.mutation.seen)
+        && jsonBytes(message.mutation, SEEN_MAX_BYTES) <= SEEN_MAX_BYTES;
+    }
     if (!PREFERENCE_KEY.test(message.key)) return false;
     return message.key.endsWith('.migrated') ? receiptMutation(message.mutation) : settingsMutation(message.mutation);
   }
@@ -407,6 +413,7 @@ async function commitStorageMutation({ key, mutation, generation = null, baseRev
   const saved = await chrome.storage.local.get([key, ...(clearKey ? [clearKey] : []), STORAGE_REVISIONS_KEY]);
   if (clearKey) {
     const state = HfwSeen.applySeenOperation(saved[key], saved[clearKey], mutation.seen);
+    if (jsonBytes(state.entries, SEEN_MAX_BYTES) > SEEN_MAX_BYTES) throw new Error('the saved values are too large');
     const { epoch, order, revisions } = nextStorageRevision(saved, [key, clearKey], generation, baseRevisions);
     await writeStorageCommit({ [key]: state.entries, [clearKey]: state.clearedAt }, revisions);
     return { value: state.entries, seenCleared: state.clearedAt, previous: saved[key], revision: order, epoch, revisions, committed: true };

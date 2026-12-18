@@ -9,6 +9,9 @@ export const STORAGE_REVISION_ORDER_KEY = '__order';
 export const BRIDGE_MAX_PENDING = 64;
 export const BRIDGE_MAX_MESSAGE_BYTES = 1536 * 1024;
 export const BRIDGE_MAX_VALUE_BYTES = 1024 * 1024;
+export const SEEN_MAX_BYTES = 512 * 1024;
+export const POSITIONS_MAX_BYTES = 128 * 1024;
+export const SEEN_SETTINGS_MAX_BYTES = 64 * 1024;
 export const BRIDGE_RATE_WINDOW = 10000;
 export const BRIDGE_MAX_REQUESTS_PER_WINDOW = 120;
 // Remembered volume writes on every volumechange, so a slider drag runs near 60 a second.

@@ -15,7 +15,10 @@ import {
   BRIDGE_MAX_WRITES_PER_WINDOW,
   BRIDGE_RATE_WINDOW,
   FETCH_SAVE_MAX_BYTES,
+  POSITIONS_MAX_BYTES,
   SAFE_FIELD,
+  SEEN_MAX_BYTES,
+  SEEN_SETTINGS_MAX_BYTES,
   STORAGE_REVISION_EPOCH_KEY,
   STORAGE_REVISION_ORDER_KEY,
   STORAGE_REVISIONS_KEY,
@@ -32,7 +35,7 @@ import {
 } from '../src/core/storage-schema.js';
 import { ACTIVITY_KEYS, activityKeyFor } from '../src/core/activity.js';
 import { applyWatchedOperation, validWatchedOperation, validWatchedRecord, WATCHED_KEY } from '../src/core/watched.js';
-import { applySeenOperation, seenClearKey, validSeenBarrier, validSeenOperation } from '../src/core/seen.js';
+import { applySeenOperation, CLEARED_KEY, seenClearKey, seenStorageKey, validSeenBarrier, validSeenOperation } from '../src/core/seen.js';
 import { accountFromCookie, claimFor, legacyStorageKeyFor, storageKeyFor } from '../src/core/account-keys.js';
 
 const SECRET = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -48,6 +51,9 @@ const activityContext = chrome.extension?.inIncognitoContext === true ? 'private
   : chrome.extension?.inIncognitoContext === false ? 'normal' : 'unknown';
 const memoryOnlyActivity = activityContext !== 'normal';
 const temporaryActivity = new Map();
+const temporaryRemoved = new Set();
+const PRIVATE_HOUSEKEEPING_KEYS = new Set(['tasks', 'storageCheck', 'extensionUpdate.told']);
+const MAX_VISIBLE_STORAGE_BYTES = BRIDGE_MAX_MESSAGE_BYTES - 2048;
 let channel = null;
 let physicalRevisions;
 let storageRevisions;
@@ -236,13 +242,50 @@ const matchesCapturedAccount = () => {
 const temporaryActivityKeys = new Set(memoryOnlyActivity && storageAccess.kind === 'facebook'
   ? ACTIVITY_KEYS.map((key) => activityKeyFor(key, accountFromCookie(document.cookie))).filter((key) => storageAccess.values.has(key))
   : []);
+const temporaryWriteKeys = new Set(memoryOnlyActivity && storageAccess.kind === 'facebook'
+  ? [...temporaryActivityKeys, ...[...PRIVATE_HOUSEKEEPING_KEYS].filter((key) => storageAccess.writable.has(key))]
+  : []);
 const persistentKeys = memoryOnlyActivity
   ? [...storageAccess.values.keys()].filter((key) => !temporaryActivityKeys.has(key)).concat(STORAGE_REVISIONS_KEY)
   : null;
+const maxValueBytes = (key) => {
+  if (key === 'panel.seenSettings') return SEEN_SETTINGS_MAX_BYTES;
+  if (key === 'resumeVideos.positions' || key.startsWith('resumeVideos.positions@')) return POSITIONS_MAX_BYTES;
+  if (key === 'seenPosts' || key.startsWith('seenPosts@')) return SEEN_MAX_BYTES;
+  return BRIDGE_MAX_VALUE_BYTES;
+};
 const allowedValue = (key, value) => (
   storageAccess.values.get(key)?.(value) === true
-  && jsonBytes(value) <= BRIDGE_MAX_VALUE_BYTES
+  && jsonBytes(value, maxValueBytes(key)) <= maxValueBytes(key)
 );
+const storagePriority = (key) => {
+  if (
+    key === STORAGE_REVISIONS_KEY
+    || key === storageAccess.settingsKey
+    || key === storageAccess.receiptKey
+    || key === GAME_KEY
+    || key === READ_ONLY_KEY
+    || PRIVATE_HOUSEKEEPING_KEYS.has(key)
+  ) return 0;
+  if (
+    key === 'settings'
+    || key === 'settings.migrated'
+    || key === storageAccess.legacyKey
+    || key === storageAccess.legacyReceiptKey
+  ) return 1;
+  if (
+    key === 'panel.seenSettings'
+    || key.startsWith('hidePostsByWords.')
+    || key === 'keepNotificationsFilter.pick'
+    || key === CLEARED_KEY
+    || key.startsWith(`${CLEARED_KEY}@`)
+    || key === 'keepSpeed.rate'
+    || key.startsWith('keepSpeed.rate@')
+    || key === 'keepVolume.state'
+    || key.startsWith('keepVolume.state@')
+  ) return 2;
+  return key.includes('@') ? 3 : 4;
+};
 const visibleRevisions = (value) => {
   if (!validStorageRevisions(value)) return {};
   return Object.fromEntries(Object.entries(value).filter(([key]) => (
@@ -252,15 +295,36 @@ const visibleRevisions = (value) => {
   )));
 };
 const visibleStorage = (saved) => {
-  const result = {};
+  const entries = new Map();
   for (const [key, value] of Object.entries(saved ?? {})) {
     if (key === STORAGE_REVISIONS_KEY) {
-      result[key] = visibleRevisions(value);
+      entries.set(key, visibleRevisions(value));
       continue;
     }
-    if (!temporaryActivityKeys.has(key) && allowedValue(key, value)) result[key] = clone(value);
+    if (!temporaryActivityKeys.has(key) && !temporaryRemoved.has(key) && allowedValue(key, value)) {
+      entries.set(key, clone(value));
+    }
   }
-  for (const [key, value] of temporaryActivity) result[key] = clone(value);
+  for (const [key, value] of temporaryActivity) entries.set(key, clone(value));
+  const candidates = [...entries].map(([key, value]) => ({
+    key,
+    value,
+    priority: storagePriority(key),
+    bytes: jsonBytes(key, MAX_VISIBLE_STORAGE_BYTES) + jsonBytes(value, MAX_VISIBLE_STORAGE_BYTES) + 2,
+  })).sort((a, b) => a.priority - b.priority || a.bytes - b.bytes);
+  const result = {};
+  let used = 2;
+  for (const entry of candidates) {
+    if (entry.priority === 0) {
+      used += entry.bytes;
+      if (used > MAX_VISIBLE_STORAGE_BYTES) throw new Error('the saved values are too large');
+      result[entry.key] = entry.value;
+      continue;
+    }
+    if (used + entry.bytes > MAX_VISIBLE_STORAGE_BYTES) continue;
+    used += entry.bytes;
+    result[entry.key] = entry.value;
+  }
   if (jsonBytes(result, BRIDGE_MAX_MESSAGE_BYTES) > BRIDGE_MAX_MESSAGE_BYTES) throw new Error('the saved values are too large');
   return result;
 };
@@ -268,10 +332,12 @@ const visibleStorage = (saved) => {
 const validStorageRequest = (type, payload) => {
   if (!isRecord(payload) || !matchesCapturedAccount()) return false;
   if (type === 'storage:load') return Object.keys(payload).length === 0 && storageAccess.kind !== 'none';
-  // The settings record and its receipt change only through storage:mutate and storage:migrate.
+  // The settings record, its receipt, and account-scoped watched/seen records change only through storage:mutate / storage:migrate.
   const directWrite = (key) => (
     storageAccess.writable.has(key) && key !== storageAccess.settingsKey && key !== storageAccess.receiptKey
     && !key.startsWith(`${WATCHED_KEY}@`)
+    && !seenStorageKey(key)
+    && !key.startsWith(`${CLEARED_KEY}@`)
   );
   if (type === 'storage:set') {
     return onlyKeys(payload, ['key', 'value'])
@@ -295,7 +361,9 @@ const validStorageRequest = (type, payload) => {
       return onlyKeys(payload.mutation, ['watched']) && validWatchedOperation(payload.mutation.watched);
     }
     if (payload.key === activityKeyFor('seenPosts', accountFromCookie(document.cookie))) {
-      return onlyKeys(payload.mutation, ['seen']) && validSeenOperation(payload.mutation.seen);
+      return onlyKeys(payload.mutation, ['seen'])
+        && validSeenOperation(payload.mutation.seen)
+        && jsonBytes(payload.mutation, SEEN_MAX_BYTES) <= SEEN_MAX_BYTES;
     }
     if (payload.key === storageAccess.settingsKey) return settingsMutation(payload.mutation);
     if (payload.key === storageAccess.receiptKey) return receiptMutation(payload.mutation);
@@ -645,21 +713,34 @@ const handlers = {
     return visibleStorage(saved);
   },
   'storage:set': ({ key, value }) => {
-    if (temporaryActivityKeys.has(key)) {
-      if (value === null) temporaryActivity.delete(key);
-      else temporaryActivity.set(key, clone(value));
+    if (temporaryWriteKeys.has(key)) {
+      if (value === null) {
+        temporaryActivity.delete(key);
+        if (!temporaryActivityKeys.has(key)) temporaryRemoved.add(key);
+      } else {
+        temporaryRemoved.delete(key);
+        temporaryActivity.set(key, clone(value));
+      }
       return undefined;
     }
     return value === null ? chrome.storage.local.remove(key) : chrome.storage.local.set({ [key]: value });
   },
-  'storage:remove': ({ key }) => temporaryActivityKeys.has(key) ? void temporaryActivity.delete(key) : chrome.storage.local.remove(key),
+  'storage:remove': ({ key }) => {
+    if (temporaryWriteKeys.has(key)) {
+      temporaryActivity.delete(key);
+      if (!temporaryActivityKeys.has(key)) temporaryRemoved.add(key);
+      return undefined;
+    }
+    return chrome.storage.local.remove(key);
+  },
   'storage:mutate': ({ key, mutation }) => {
     if (temporaryActivityKeys.has(key)) {
       const state = mutation.seen && applySeenOperation(temporaryActivity.get(key), temporaryActivity.get(seenClearKey(key)), mutation.seen);
       const value = state ? state.entries : applyWatchedOperation(temporaryActivity.get(key), mutation.watched);
+      if (!allowedValue(key, value)) throw new Error('the saved values are too large');
       if (state) temporaryActivity.set(seenClearKey(key), state.clearedAt);
       temporaryActivity.set(key, value);
-      return clone(value);
+      return state ? { value: clone(value), seenCleared: clone(state.clearedAt), committed: true } : clone(value);
     }
     return workerStorageRequest('storage:mutate', { key, mutation });
   },
@@ -830,6 +911,7 @@ document.addEventListener(HELLO_MAIN, (event) => {
       : changes;
     if (fullSnapshot) {
       for (const [key, newValue] of temporaryActivity) forwarded[key] = { newValue };
+      for (const key of temporaryRemoved) forwarded[key] = { newValue: undefined };
     }
     if (fullSnapshot && validStorageRevisions(revisions)) {
       for (const key of Object.keys(revisions)) {
@@ -846,6 +928,7 @@ document.addEventListener(HELLO_MAIN, (event) => {
       if (key === STORAGE_REVISIONS_KEY) continue;
       if (!storageAccess.values.has(key)) continue;
       if (temporaryActivityKeys.has(key) && !fullSnapshot) continue;
+      if (!fullSnapshot && temporaryWriteKeys.has(key) && (temporaryActivity.has(key) || temporaryRemoved.has(key))) continue;
       let newValue = eventValue;
       if (!fullSnapshot && currentSnapshot) {
         const currentValue = currentSnapshot[key];
@@ -857,28 +940,41 @@ document.addEventListener(HELLO_MAIN, (event) => {
       }
       if (newValue !== undefined && !allowedValue(key, newValue)) newValue = undefined;
       data[key] = newValue ?? null;
-      if (
-        validStorageRevisions(revisions)
-        && storageRevisionEpoch(revisions) === storageEpoch
-        && Number.isSafeInteger(revisions[key])
-      ) accepted[key] = revisions[key];
-      else if (Number.isSafeInteger(storageRevisions?.[key])) barriers[key] = storageRevisions[key];
+      if (!temporaryActivityKeys.has(key)) {
+        if (
+          validStorageRevisions(revisions)
+          && storageRevisionEpoch(revisions) === storageEpoch
+          && Number.isSafeInteger(revisions[key])
+        ) accepted[key] = revisions[key];
+        else if (Number.isSafeInteger(storageRevisions?.[key])) barriers[key] = storageRevisions[key];
+      }
     }
     if (Object.keys(data).length || resetRevisions) {
+      const meta = {
+        revisions: accepted,
+        barriers,
+        state: visibleRevisions(storageRevisions),
+        resetRevisions,
+        reactivatedEpoch,
+        snapshot: fullSnapshot,
+        epoch: storageEpoch,
+      };
+      if (fullSnapshot && jsonBytes({ push: 'storage', data, meta }, BRIDGE_MAX_MESSAGE_BYTES) > BRIDGE_MAX_MESSAGE_BYTES) {
+        const droppable = Object.keys(data)
+          .filter((key) => storagePriority(key) > 0)
+          .sort((a, b) => storagePriority(b) - storagePriority(a) || jsonBytes(data[b], BRIDGE_MAX_MESSAGE_BYTES) - jsonBytes(data[a], BRIDGE_MAX_MESSAGE_BYTES));
+        for (const key of droppable) {
+          delete data[key];
+          delete accepted[key];
+          delete barriers[key];
+          // Dropping any key makes the push non-exhaustive; keeping snapshot=true would cause
+          // bridge.js to delete omitted keys from its cache.
+          meta.snapshot = false;
+          if (jsonBytes({ push: 'storage', data, meta }, BRIDGE_MAX_MESSAGE_BYTES) <= BRIDGE_MAX_MESSAGE_BYTES) break;
+        }
+      }
       try {
-        toMain({
-          push: 'storage',
-          data,
-          meta: {
-            revisions: accepted,
-            barriers,
-            state: visibleRevisions(storageRevisions),
-            resetRevisions,
-            reactivatedEpoch,
-            snapshot: fullSnapshot,
-            epoch: storageEpoch,
-          },
-        });
+        toMain({ push: 'storage', data, meta });
       } catch (error) {
         toMain({
           push: 'storage',

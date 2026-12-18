@@ -1406,3 +1406,22 @@ test('isValid knows every setting type', () => {
   assert.equal(isValid({ type: 'number', min: 1 }, Number.NaN), false);
   assert.equal(isValid({ type: 'mystery' }, 1), false);
 });
+
+test('finishSave flushes queued pendingInternal even when drafts is empty', async () => {
+  const account = '615000000000088';
+  const accountKey = storageKeyFor(account);
+  const { storage, mutations, remote } = createAcknowledgedStorage({ [accountKey]: { alpha: false } });
+  const settings = createSettings({ storage, features, account, migrations: [] });
+  const first = settings.set('beta', true);
+  assert.equal(mutations.length, 1);
+  // While the first save is in flight, another tab deletes the account record, then a no-draft
+  // write stages account reinitialization in pendingInternal while drafts only holds 'beta'.
+  remote(accountKey, undefined);
+  const second = settings.setMany({});
+  mutations[0].accept({ alpha: false, beta: true });
+  await first;
+  assert.equal(mutations.length, 2, 'pendingInternal flushed instead of stalling in saving');
+  mutations[1].accept({ beta: true });
+  await second;
+  assert.deepEqual(settings.saveStatus(), { state: 'idle', error: null, pending: [] });
+});

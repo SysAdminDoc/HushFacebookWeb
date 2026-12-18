@@ -3707,12 +3707,20 @@ test("a page reads and writes its own account's activity and the shared lists fr
   for (const [key, value] of [
     [activityKeyFor('keepSpeed.rate', account), 1.5],
     [activityKeyFor('keepVolume.state', account), { volume: 0.5, muted: false }],
-    [activityKeyFor('seenPostsCleared', account), 50],
     [activityKeyFor(OPENED_KEY, account), { 1234567890: 5, 2234567890: 6 }],
     [activityKeyFor(HIDDEN_KEY, account), { 'm:1234567890': 5, [textKey('Sunset over the jetty tonight, the water was so calm')]: 5, 'w:1x9k2a0b7z3c': 5 }],
   ]) {
     assert.equal((await forged.send('storage:set', { key, value })).ok, true, key);
     assert.deepEqual(chrome.data[key], value);
+  }
+  for (const scopedKey of [
+    activityKeyFor('seenPosts', account),
+    activityKeyFor('seenPosts', null),
+    activityKeyFor('seenPostsCleared', account),
+    activityKeyFor('seenPostsCleared', null),
+  ]) {
+    await refused(forged.send('storage:set', { key: scopedKey, value: scopedKey.includes('Cleared') ? 50 : { a: 1 } }), /not allowed/, `direct set ${scopedKey}`);
+    await refused(forged.send('storage:remove', { key: scopedKey }), /not allowed/, `direct remove ${scopedKey}`);
   }
   // Opened Marketplace listings are listing ids and times, MAX_OPENED at most.
   const openedKey = activityKeyFor(OPENED_KEY, account);
@@ -3786,11 +3794,24 @@ test('the isolated private context never reads or mutates saved activity, even f
   assert.deepEqual(loaded.result, { [storageKeyFor(account)]: { paused: true } });
   const key = activityKeyFor('keepSpeed.rate', account);
   assert.equal((await forged.send('storage:set', { key, value: 2 })).ok, true);
-  for (const name of ['seenPosts', 'seenPostsCleared', 'keepVolume.state', 'resumeVideos.positions']) {
+  for (const name of ['keepVolume.state', 'resumeVideos.positions']) {
     const key = activityKeyFor(name, account);
     assert.equal((await forged.send('storage:set', { key, value: seed[name] })).ok, true, name);
     assert.equal((await forged.send('storage:remove', { key })).ok, true, `${name} clear`);
   }
+  for (const name of ['seenPosts', 'seenPostsCleared']) {
+    const key = activityKeyFor(name, account);
+    await refused(forged.send('storage:set', { key, value: seed[name] }), /not allowed/, `private direct set ${name}`);
+    await refused(forged.send('storage:remove', { key }), /not allowed/, `private direct remove ${name}`);
+  }
+  const seenKey = activityKeyFor('seenPosts', account);
+  const seenAdded = await forged.send('storage:mutate', { key: seenKey, mutation: { seen: { add: { p1: 100 }, at: 100 } } });
+  assert.equal(seenAdded.ok, true);
+  assert.deepEqual(seenAdded.result, { value: { p1: 100 }, seenCleared: { at: 0, tokens: [] }, committed: true });
+  const token = '0f8e2a52-6a51-4c39-9d3b-0e9c3b0d6a11';
+  const seenCleared = await forged.send('storage:mutate', { key: seenKey, mutation: { seen: { clear: 200, at: 200, token } } });
+  assert.equal(seenCleared.ok, true);
+  assert.deepEqual(seenCleared.result, { value: {}, seenCleared: { at: 200, tokens: [token] }, committed: true });
   const watchedKey = activityKeyFor(WATCHED_KEY, account);
   const entry = { kind: 'video', id: '2234567890', at: 100 };
   assert.equal((await forged.send('storage:mutate', { key: watchedKey, mutation: { watched: { add: entry } } })).ok, true);
@@ -3945,4 +3966,149 @@ test('oversize, duplicate, piled-up and flooding requests are turned away', asyn
 
 test('the channel names carry the secret', () => {
   assert.deepEqual(channelNames('abc'), { toIsolated: 'hushfacebook-web:abc:in', toMain: 'hushfacebook-web:abc:out' });
+});
+
+test('private fullSnapshot pushes omit normal-window activity revisions and barriers', async () => {
+  const account = '615000000000091';
+  const seenKey = activityKeyFor('seenPosts', account);
+  const watchedKey = activityKeyFor(WATCHED_KEY, account);
+  const settingsKey = storageKeyFor(account);
+  const chrome = fakeChrome({
+    [settingsKey]: { paused: false },
+    [STORAGE_REVISIONS_KEY]: { __epoch: 'e1', __order: 3, [settingsKey]: 1, [seenKey]: 2, [watchedKey]: 3 },
+  }, { incognito: true });
+  const win = page(account);
+  await startIsolated(win, chrome);
+  const forged = forgedChannel(win);
+  assert.equal((await forged.send('storage:load', {})).ok, true);
+  assert.equal((await forged.send('storage:mutate', { key: seenKey, mutation: { seen: { add: { p1: 100 }, at: 100 } } })).ok, true);
+  assert.equal((await forged.send('storage:mutate', { key: watchedKey, mutation: { watched: { add: { kind: 'video', id: '1234567890', at: 100 } } } })).ok, true);
+  forged.pushes.length = 0;
+
+  // Normal window advances the revision map to a new epoch, forcing a fullSnapshot push.
+  await chrome.storage.local.set({
+    [settingsKey]: { paused: true },
+    [STORAGE_REVISIONS_KEY]: { __epoch: 'e2', __order: 5, [settingsKey]: 1, [seenKey]: 4, [watchedKey]: 5 },
+  });
+  await settle();
+
+  const snapshot = forged.pushes.find((message) => message.push === 'storage' && message.meta?.snapshot);
+  assert.ok(snapshot, 'received fullSnapshot push');
+  for (const field of ['revisions', 'barriers', 'state']) {
+    assert.equal(Object.hasOwn(snapshot.meta[field] ?? {}, seenKey), false, `${field} omits private seenPosts`);
+    assert.equal(Object.hasOwn(snapshot.meta[field] ?? {}, watchedKey), false, `${field} omits private watched`);
+  }
+  assert.equal(snapshot.meta.revisions[settingsKey], 1, 'settings revision still forwarded');
+});
+
+test('private seen clear mutation updates bridge seenPostsCleared and preserves same-ms clear tokens', async () => {
+  const account = '615000000000092';
+  const seenKey = activityKeyFor('seenPosts', account);
+  const clearKey = activityKeyFor('seenPostsCleared', account);
+  const chrome = fakeChrome({ [storageKeyFor(account)]: {} }, { incognito: true });
+  const win = page(account);
+  await startIsolated(win, chrome);
+  const storage = createBridgeStorage(connectBridge({ doc: win.document, win, secret: randomUUID() }));
+  await new Promise((resolve) => storage.whenReady(resolve));
+
+  const t1 = '11111111-1111-4111-8111-111111111111';
+  const t2 = '22222222-2222-4222-8222-222222222222';
+  await storage.mutate(seenKey, { seen: { clear: 500, at: 500, token: t1 } });
+  assert.deepEqual(storage.get(clearKey, 0), { at: 500, tokens: [t1] });
+  await storage.mutate(seenKey, { seen: { clear: 500, at: 500, token: t2 } });
+  assert.deepEqual(storage.get(clearKey, 0), { at: 500, tokens: [t1, t2] });
+  await storage.mutate(seenKey, { seen: { add: { p2: 500 }, at: 500, after: [t1, t2] } });
+  assert.deepEqual(storage.get(seenKey, {}), { p2: 500 });
+  assert.equal(Object.hasOwn(chrome.data, seenKey), false);
+  assert.equal(Object.hasOwn(chrome.data, clearKey), false);
+});
+
+test('private housekeeping writes stay in memory and never persist incognito timestamps', async () => {
+  const account = '615000000000093';
+  const chrome = fakeChrome({
+    [storageKeyFor(account)]: {},
+    tasks: { storageCheck: 1000 },
+    storageCheck: { token: 'normal', at: 1000 },
+    'extensionUpdate.told': '0.0.60',
+  }, { incognito: true });
+  const win = page(account);
+  await startIsolated(win, chrome);
+  const forged = forgedChannel(win);
+
+  const initial = await forged.send('storage:load', {});
+  assert.equal(initial.ok, true);
+  assert.deepEqual(initial.result.tasks, { storageCheck: 1000 });
+  assert.equal((await forged.send('storage:set', { key: 'storageCheck', value: { token: 'priv', at: 999999 } })).ok, true);
+  assert.equal((await forged.send('storage:set', { key: 'tasks', value: { storageCheck: 999999 } })).ok, true);
+  assert.equal((await forged.send('storage:set', { key: 'extensionUpdate.told', value: '0.0.68' })).ok, true);
+
+  assert.deepEqual(chrome.data.storageCheck, { token: 'normal', at: 1000 }, 'persistent storageCheck untouched');
+  assert.deepEqual(chrome.data.tasks, { storageCheck: 1000 }, 'persistent tasks untouched');
+  assert.equal(chrome.data['extensionUpdate.told'], '0.0.60', 'persistent extensionUpdate.told untouched');
+
+  const reloaded = await forged.send('storage:load', {});
+  assert.equal(reloaded.ok, true);
+  assert.deepEqual(reloaded.result.storageCheck, { token: 'priv', at: 999999 });
+  assert.deepEqual(reloaded.result.tasks, { storageCheck: 999999 });
+  assert.equal(reloaded.result['extensionUpdate.told'], '0.0.68');
+});
+
+test('storage:load stays usable when combined stored values exceed BRIDGE_MAX_MESSAGE_BYTES', async () => {
+  const account = '615000000000094';
+  const settingsKey = storageKeyFor(account);
+  const makeBigSettings = (fill) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`field${i}`, fill.repeat(60000)]));
+  const makeSeen = (prefix, count) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}${'x'.repeat(200)}${i}`, 1000 + i]));
+  // Multiple valid records whose combined JSON exceeds 1.5 MiB.
+  const seed = {
+    [settingsKey]: { paused: true, customCss: 'body{}'.repeat(200) },
+    settings: makeBigSettings('a'),
+    seenPosts: makeSeen('legacy', 2200),
+    [activityKeyFor('seenPosts', account)]: makeSeen('scoped', 2200),
+    [activityKeyFor(HIDDEN_KEY, account)]: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`m:${100000000 + i}`, 1000 + i])),
+    [activityKeyFor('resumeVideos.positions', account)]: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`${'v'.repeat(200)}${i}`, { t: 10, d: 100, at: 1000 + i }])),
+    'panel.seenSettings': Array.from({ length: 1200 }, (_, i) => `setting.key_${i}_${'a'.repeat(30)}`),
+    [STORAGE_REVISIONS_KEY]: { __epoch: 'e1', __order: 1, [settingsKey]: 1 },
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(seed)) > BRIDGE_MAX_MESSAGE_BYTES, 'seed exceeds message limit');
+  const chrome = fakeChrome(seed);
+  const win = page(account);
+  await startIsolated(win, chrome);
+  const forged = forgedChannel(win);
+
+  const loaded = await forged.send('storage:load', {});
+  assert.equal(loaded.ok, true, 'storage:load succeeds instead of locking out settings');
+  assert.deepEqual(loaded.result[settingsKey], seed[settingsKey], 'account settings preserved');
+  assert.ok(loaded.result[STORAGE_REVISIONS_KEY], 'revisions preserved');
+  // Tightened per-key caps reject >64 KiB panel.seenSettings and >128 KiB positions writes.
+  const hugeSeenSettings = Array.from({ length: 2000 }, (_, i) => `setting_${i}_${'k'.repeat(40)}`);
+  await refused(forged.send('storage:set', { key: 'panel.seenSettings', value: hugeSeenSettings }), /not allowed/);
+  const hugePositions = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`${'p'.repeat(220)}${i}`, { t: 1, d: 2, at: 3 }]));
+  await refused(forged.send('storage:set', { key: activityKeyFor('resumeVideos.positions', account), value: hugePositions }), /not allowed/);
+  // Oversized seenPosts mutation (> 512 KiB) is refused on storage:mutate too.
+  const hugeSeenMutation = Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [`${'s'.repeat(220)}${i}`, 1000 + i]));
+  await refused(forged.send('storage:mutate', { key: activityKeyFor('seenPosts', account), mutation: { seen: { add: hugeSeenMutation, at: 5000 } } }), /not allowed/);
+
+  // An oversized fullSnapshot clears meta.snapshot so bridge.js does not delete omitted keys.
+  forged.pushes.length = 0;
+  await chrome.storage.local.set({
+    [settingsKey]: { paused: false, customCss: 'body{}'.repeat(200) },
+    [STORAGE_REVISIONS_KEY]: { __epoch: 'e2', __order: 2, [settingsKey]: 2 },
+  });
+  await settle();
+  const trimmedPush = forged.pushes.find((message) => message.push === 'storage' && message.meta?.epoch === 'e2');
+  assert.ok(trimmedPush, 'received trimmed push for new epoch');
+  assert.equal(trimmedPush.meta.snapshot, false, 'trimmed snapshot does not mark itself exhaustive');
+  assert.deepEqual(trimmedPush.data[settingsKey], { paused: false, customCss: 'body{}'.repeat(200) });
+
+  // Two valid ~850 KiB settings records (shared + account) totaling >1.5 MiB must not brick storage:load.
+  const dualChrome = fakeChrome({
+    [settingsKey]: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`acct${i}`, 'a'.repeat(60000)])),
+    settings: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`shared${i}`, 'b'.repeat(60000)])),
+    [STORAGE_REVISIONS_KEY]: { __epoch: 'e1', __order: 1, [settingsKey]: 1 },
+  });
+  const dualWin = page(account);
+  await startIsolated(dualWin, dualChrome);
+  const dualLoaded = await forgedChannel(dualWin).send('storage:load', {});
+  assert.equal(dualLoaded.ok, true, 'account settings load even when shared+account settings exceed 1.5 MiB');
+  assert.ok(dualLoaded.result[settingsKey], 'account settings retained');
 });

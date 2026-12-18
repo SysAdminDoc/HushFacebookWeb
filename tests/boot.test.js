@@ -282,3 +282,29 @@ test("the part picker hears the page ahead of the features' own window listeners
   assert.equal(click(), true);
   assert.deepEqual(heard, ['click'], 'clicks reach the feature again');
 });
+
+test('userscript private context skips daily storageCheck so no timestamp is written to GM storage', (t) => {
+  quiet(t);
+  const { win } = tab();
+  const prevInfo = Object.getOwnPropertyDescriptor(globalThis, 'GM_info');
+  Object.defineProperty(globalThis, 'GM_info', { value: { isIncognito: true }, configurable: true, writable: true });
+  t.after(() => {
+    if (prevInfo) Object.defineProperty(globalThis, 'GM_info', prevInfo);
+    else delete globalThis.GM_info;
+  });
+  const scheduled = [];
+  const origSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 8000) {
+      scheduled.push(fn);
+      return 0;
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+  t.after(() => { globalThis.setTimeout = origSetTimeout; });
+
+  boot({ win, doc: win.document, access: 'page', own: win, features: [counted()] });
+  assert.equal(scheduled.length, 0, 'daily storage check timer not scheduled in private userscript mode');
+  assert.equal(globalThis.GM_getValue('storageCheck', null), null);
+  assert.equal(globalThis.GM_getValue('tasks', null), null);
+});
