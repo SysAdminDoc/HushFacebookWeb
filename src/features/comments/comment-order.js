@@ -14,7 +14,7 @@
 // comment, found by its title only, and a toast says so once.
 
 import { normalizeText } from '../../core/dom/visible-text.js';
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { t } from '../../core/i18n.js';
 import { createOrderTitles, DEFAULT_ORDER, ORDER_MARKERS, ORDERS } from './orders.js';
 import { dialogOpen } from './post-dialog.js';
@@ -192,17 +192,35 @@ export default {
       if (keys.some((key) => key === 'paused' || key === 'commentOrder' || key.startsWith('commentOrder.'))) driver.cancel();
     });
 
-    let queued = false;
+    const host = win ?? globalThis;
+    let timer = null;
+    let observer = null;
     const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer(() => {
-      if (queued || !enabled()) return;
-      queued = true;
-      (win ?? globalThis).setTimeout(() => {
-        queued = false;
+    const schedule = () => {
+      if (timer !== null || !enabled()) return;
+      timer = host.setTimeout(() => {
+        timer = null;
         driver.scan();
       }, SCAN_DELAY);
+    };
+    followActive({
+      doc,
+      active: enabled,
+      start: () => {
+        if (observer || !doc.body) return;
+        observer = new Observer(schedule);
+        observer.observe(doc.body, { childList: true, subtree: true });
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (timer !== null) {
+          host.clearTimeout(timer);
+          timer = null;
+        }
+        driver.cancel();
+      },
+      settings,
     });
-    const begin = () => observer.observe(doc.body, { childList: true, subtree: true });
-    whenBodyReady(begin, doc);
   },
 };

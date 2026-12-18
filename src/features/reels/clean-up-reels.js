@@ -12,7 +12,7 @@
 // other reel switch, Hide Save, has nothing to take here: the web viewer's side buttons are Like,
 // Comment, Share and Menu, and Save reel sits inside that Menu.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const MARK = 'data-hfw-reel';
 const DELAY = 150;
@@ -111,8 +111,9 @@ export function markReels(doc, styleOf) {
 
 // onReels says whether the page is a reel's. Anywhere else nothing is looked at, so a long feed
 // isn't searched for reel headings every time it grows.
-export function createReelCleaner({ doc, enabled, styleOf, onReels = () => true, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createReelCleaner({ doc, enabled, styleOf, onReels = () => true, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   let marked = 0;
   const wanted = () => enabled() && onReels();
   const sync = () => {
@@ -120,15 +121,26 @@ export function createReelCleaner({ doc, enabled, styleOf, onReels = () => true,
     if (wanted()) marked += markReels(doc, styleOf);
   };
   const schedule = () => {
+    if (!wanted()) return;
     timer ??= setTimer(sync, DELAY);
   };
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (wanted()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
     },
     sync,
     schedule,
@@ -156,10 +168,15 @@ export default {
     // The reel viewer lives at /reel/ and /reels/. Without a router (a paused tab) it looks everywhere.
     const onReels = () => !router || router.current()?.type === 'reel';
     const cleaner = createReelCleaner({ doc, enabled, styleOf, onReels });
-    const begin = () => cleaner.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => cleaner.schedule());
-    router?.subscribe?.(() => cleaner.schedule());
+    followActive({
+      doc,
+      active: () => enabled() && onReels(),
+      start: () => cleaner.start(),
+      stop: () => cleaner.stop(),
+      update: () => cleaner.schedule(),
+      settings,
+      router,
+    });
     diagnostics?.add('Reel parts tidied', () => String(cleaner.marked()));
   },
 };

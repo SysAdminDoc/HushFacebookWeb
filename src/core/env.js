@@ -101,3 +101,45 @@ export function whenBodyReady(fn, doc = globalThis.document) {
     if (doc.body) fn();
   }, { once: true });
 }
+
+// Keeps a DOM watcher running only while active() is true, starting once the document has a body
+// (or <html> when root is true), calling update() on subsequent changes while active, and
+// stopping when active() turns false.
+export function followActive({ doc, active, start, stop, update, settings, router, root = false }) {
+  const ready = root ? whenRootReady : whenBodyReady;
+  let running = false;
+  let waiting = false;
+  const sync = () => {
+    if (!active()) {
+      if (running) {
+        running = false;
+        stop?.();
+      }
+      return;
+    }
+    const readyNow = root ? Boolean(doc?.documentElement) : Boolean(doc?.body);
+    if (!readyNow) {
+      if (!waiting) {
+        waiting = true;
+        ready(() => {
+          waiting = false;
+          if (!running && active()) {
+            running = true;
+            start?.();
+          }
+        }, doc);
+      }
+      return;
+    }
+    if (!running) {
+      running = true;
+      start?.();
+    } else {
+      update?.();
+    }
+  };
+  sync();
+  settings?.subscribe?.(sync);
+  router?.subscribe?.(sync);
+  return sync;
+}

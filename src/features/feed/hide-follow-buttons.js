@@ -32,7 +32,7 @@
 // None of them touches the top bar or the left column, and Follow and Subscribe leave feed posts,
 // comments and a post header's dotted Follow to the first choice. Works in content mode.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { isComment } from '../../core/dom/posts.js';
 
 export const MARK = 'data-hfw-follow';
@@ -266,16 +266,14 @@ export default {
   setup({ doc, settings, diagnostics, enabled, option }) {
     const kinds = () => KINDS.filter(({ kind, option: key }) => PAGE_KINDS.includes(kind) && option?.(key)).map(({ kind }) => kind);
     const hider = createFollowHider({ doc, enabled, kinds });
-    const follow = () => {
-      if (!enabled()) {
-        hider.stop();
-        return;
-      }
-      whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
-      hider.schedule();
-    };
-    whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
-    settings?.subscribe(follow);
+    followActive({
+      doc,
+      active: enabled,
+      start: () => hider.start(),
+      stop: () => hider.stop(),
+      update: () => hider.schedule(),
+      settings,
+    });
     diagnostics?.add('Follow buttons hidden', () => {
       const { friend, follow, subscribe } = hider.tally();
       return `posts ${hider.marked()}, add friend ${friend}, follow ${follow}, subscribe ${subscribe}`;

@@ -14,10 +14,22 @@ import { accountFromCookie, storageKeyFor } from '../src/core/account-keys.js';
 import * as settingsModule from '../src/core/settings.js';
 import * as schemaModule from '../src/core/storage-schema.js';
 import * as bridgeModule from '../src/core/bridge.js';
+import { createMemoryStorage } from '../src/core/storage.js';
 import hideCounts from '../src/features/feed/hide-counts.js';
 import hideFollowButtons from '../src/features/feed/hide-follow-buttons.js';
 import plainerPages from '../src/features/appearance/plainer-pages.js';
+import widerFeed from '../src/features/appearance/wider-feed.js';
+import selectAllChats from '../src/features/chats/select-all-chats.js';
+import commentOrder from '../src/features/comments/comment-order.js';
+import hideCommentStickers from '../src/features/comments/hide-comment-stickers.js';
+import hideVideoCommentBox from '../src/features/comments/hide-video-comment-box.js';
 import showAllReplies from '../src/features/comments/show-all-replies.js';
+import expandLongPosts from '../src/features/feed/expand-long-posts.js';
+import hidePostBox from '../src/features/feed/hide-post-box.js';
+import hideReelsInFeed from '../src/features/feed/hide-reels-in-feed.js';
+import hideStoriesTray from '../src/features/feed/hide-stories-tray.js';
+import keepNotificationsFilter from '../src/features/notifications/keep-filter.js';
+import cleanUpReels from '../src/features/reels/clean-up-reels.js';
 
 const windows = [];
 afterEach(async () => {
@@ -197,41 +209,62 @@ test('fetchBlob honors timeout on the win.fetch path', async () => {
   assert.equal(aborted, true);
 });
 
-test('disabled DOM features do not observe doc.body until enabled and disconnect when turned off', () => {
+test('disabled DOM features do not observe doc.body or documentElement until enabled and disconnect when turned off', () => {
   const win = page();
   const observed = [];
   const disconnected = [];
+  const ioCreated = [];
   const RealObserver = win.MutationObserver;
   win.MutationObserver = class CountingObserver {
     constructor(cb) { this.inner = new RealObserver(cb); }
     observe(target, opts) { observed.push(target); this.inner.observe(target, opts); }
     disconnect() { disconnected.push(true); this.inner.disconnect(); }
   };
+  win.IntersectionObserver = class CountingIO {
+    constructor() { ioCreated.push(this); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
 
   let on = false;
   const listeners = new Set();
   const settings = { subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
-  const router = { current: () => null, subscribe: () => () => {} };
+  const routeOf = (type) => ({ current: () => ({ type }), subscribe: () => () => {} });
+  const hider = { hide: () => false, show: () => {}, showAll: () => {}, isHidden: () => false };
+  const storage = createMemoryStorage();
   const enabled = () => on;
 
   hideCounts.setup({ doc: win.document, settings, enabled, option: () => false });
   hideFollowButtons.setup({ doc: win.document, settings, enabled, option: () => false });
-  plainerPages.setup({ doc: win.document, router, settings, enabled, option: () => false });
-  showAllReplies.setup({ doc: win.document, win, router, settings, enabled });
+  plainerPages.setup({ doc: win.document, router: routeOf('home'), settings, enabled, option: () => false });
+  widerFeed.setup({ doc: win.document, router: routeOf('home'), settings, enabled });
+  selectAllChats.setup({ doc: win.document, win, settings, enabled });
+  commentOrder.setup({ doc: win.document, win, settings, enabled, option: () => 'newest' });
+  hideCommentStickers.setup({ doc: win.document, settings, enabled });
+  hideVideoCommentBox.setup({ doc: win.document, settings, enabled });
+  showAllReplies.setup({ doc: win.document, win, router: routeOf('home'), settings, enabled });
+  expandLongPosts.setup({ doc: win.document, settings, enabled });
+  hidePostBox.setup({ doc: win.document, router: routeOf('groups'), settings, enabled });
+  hideReelsInFeed.setup({ doc: win.document, win, router: routeOf('home'), hider, settings, enabled });
+  hideStoriesTray.setup({ doc: win.document, win, router: routeOf('home'), settings, enabled, option: () => true });
+  keepNotificationsFilter.setup({ doc: win.document, router: routeOf('notifications'), storage, settings, enabled });
+  cleanUpReels.setup({ doc: win.document, win, router: routeOf('reel'), settings, enabled });
   const comments = watchCommentChecks({ doc: win.document, enabled, check: () => false });
   comments.recheckAll();
 
-  assert.equal(observed.length, 0, 'zero observers attached while all features are off');
+  assert.equal(observed.length, 0, 'zero MutationObservers attached while all 16 features are off');
+  assert.equal(ioCreated.length, 0, 'zero IntersectionObservers created while expandLongPosts is off');
 
   on = true;
   for (const fn of listeners) fn();
   comments.recheckAll();
-  assert.equal(observed.length, 5, 'all five observers attach once enabled');
+  assert.equal(observed.length, 16, 'all 16 MutationObservers attach once enabled');
 
   on = false;
   for (const fn of listeners) fn();
   comments.recheckAll();
-  assert.equal(disconnected.length, 5, 'all five observers disconnect when turned back off');
+  assert.equal(disconnected.length, 16, 'all 16 MutationObservers disconnect when turned back off');
 });
 
 test('account-keys and storage-schema stay in sync with settings and bridge re-exports', () => {

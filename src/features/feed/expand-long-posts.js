@@ -16,7 +16,7 @@
 // A button that comes near the screen while the switch is off or the script is paused is
 // looked at again once it's back on, and opens then if it's still cut off.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 const DELAY = 150;
 const MAX_WORDS = 24; // characters in the button's text
@@ -49,7 +49,7 @@ export function isSeeMore(button) {
   return afterCutMark(button);
 }
 
-export function createExpander({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createExpander({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   // Buttons waiting to come near the screen, and text blocks already opened. A button that
   // couldn't be opened when it came near leaves the first without its block joining the second,
   // so the next look watches it again. Blocks rather than buttons: Facebook keeps the block and
@@ -62,7 +62,8 @@ export function createExpander({ doc, enabled, setTimer = (fn, ms) => setTimeout
   const isOpened = (block) => openedBlocks.has(block) && openedBlocks.get(block) === lead(block);
   let opened = 0;
   let timer = null;
-  const Observer = doc.defaultView?.IntersectionObserver ?? globalThis.IntersectionObserver;
+  let observer = null;
+  let near = null;
   const open = (button) => {
     const block = button.parentElement;
     if (!enabled() || !button.isConnected || !block || !isSeeMore(button) || isOpened(block)) return;
@@ -70,44 +71,63 @@ export function createExpander({ doc, enabled, setTimer = (fn, ms) => setTimeout
     opened++;
     button.click();
   };
-  const near = Observer
-    ? new Observer((entries) => {
+  function stopWatching(button) {
+    near?.unobserve(button);
+    watched.delete(button);
+  }
+  function ensureNear() {
+    if (near) return near;
+    const Observer = doc.defaultView?.IntersectionObserver ?? globalThis.IntersectionObserver;
+    if (!Observer) return null;
+    near = new Observer((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting || !watched.has(entry.target)) continue;
         stopWatching(entry.target);
         open(entry.target);
       }
-    }, { rootMargin: NEAR })
-    : null;
-  function stopWatching(button) {
-    near.unobserve(button);
-    watched.delete(button);
+    }, { rootMargin: NEAR });
+    return near;
   }
   const sync = () => {
     timer = null;
     // A button taken off the page is let go. If Facebook puts it back, it's watched again.
     for (const button of watched) if (!button.isConnected) stopWatching(button);
     if (!enabled()) return;
+    const io = ensureNear();
     for (const button of doc.querySelectorAll(CANDIDATES)) {
       if (watched.has(button) || !isSeeMore(button) || isOpened(button.parentElement)) continue;
-      if (!near) {
+      if (!io) {
         open(button);
         continue;
       }
       watched.add(button);
-      near.observe(button);
+      io.observe(button);
     }
   };
   const schedule = () => {
+    if (!enabled()) return;
     timer ??= setTimer(sync, DELAY);
   };
   return {
     start() {
+      if (observer || !doc.body) return;
       const Mutations = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Mutations(() => {
+      observer = new Mutations(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      near?.disconnect();
+      near = null;
+      watched.clear();
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
     },
     sync,
     schedule,
@@ -125,9 +145,14 @@ export default {
 
   setup({ doc, settings, diagnostics, enabled }) {
     const expander = createExpander({ doc, enabled });
-    const begin = () => expander.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => expander.schedule());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => expander.start(),
+      stop: () => expander.stop(),
+      update: () => expander.schedule(),
+      settings,
+    });
     diagnostics?.add('Long posts opened', () => String(expander.opened()));
   },
 };

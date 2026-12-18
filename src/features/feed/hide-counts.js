@@ -36,7 +36,7 @@
 // The Like and React choices hide that box, so Comment, Share and Reply close up with no gap. They're
 // found by the pairing of icons in their box, never by the words.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { isComment } from '../../core/dom/posts.js';
 
 export const MARK = 'data-hfw-count';
@@ -356,16 +356,14 @@ export default {
   setup({ doc, settings, diagnostics, enabled, option }) {
     const buttons = () => BUTTON_KINDS.some(({ option: key }) => option?.(key));
     const hider = createCountHider({ doc, enabled, buttons });
-    const follow = () => {
-      if (!enabled()) {
-        hider.stop();
-        return;
-      }
-      whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
-      hider.schedule();
-    };
-    whenBodyReady(() => { if (enabled()) hider.start(); }, doc);
-    settings?.subscribe(follow);
+    followActive({
+      doc,
+      active: enabled,
+      start: () => hider.start(),
+      stop: () => hider.stop(),
+      update: () => hider.schedule(),
+      settings,
+    });
     diagnostics?.add('Post and reel counts hidden', () => {
       const { post, preview, comment, reel } = hider.marked();
       return `posts ${post}, previews ${preview}, comments ${comment}, reels ${reel}`;

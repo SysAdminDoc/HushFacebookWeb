@@ -29,7 +29,7 @@
 // Facebook's Archived chats, so nothing is lost. The menu item is known by its icon, Done by its
 // place beside the heading, so this works in any language too.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { language, plural, t } from '../../core/i18n.js';
 import { watchPageTheme } from '../../ui/page-theme.js';
 import { uiLightTokens, uiTokens } from '../../ui/styles.js';
@@ -195,10 +195,11 @@ export async function archiveChats({ doc, hrefs, wait, stopped = () => false }) 
   return { archived, missed };
 }
 
-export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let host = null;
   let button = null;
   let stopTheme = null;
+  let observer = null;
   let timer = null;
   let running = false;
   let stop = false;
@@ -272,7 +273,10 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
   }
 
   function sync() {
-    timer = null;
+    if (timer !== null) {
+      clearTimer(timer);
+      timer = null;
+    }
     if (archiving) {
       // Facebook's bar went with select mode: Stop stays where Archive was until the run ends.
       const shown = language();
@@ -309,7 +313,10 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
   }
 
   const schedule = () => {
-    timer ??= setTimer(sync, DELAY);
+    timer ??= setTimer(() => {
+      timer = null;
+      sync();
+    }, DELAY);
   };
 
   async function onClick(event) {
@@ -360,6 +367,12 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
       archiving = false;
       archivedTotal += result.archived;
       sync();
+      if (!enabled()) {
+        stopTheme?.();
+        stopTheme = null;
+        host?.remove();
+        host = null;
+      }
     }
     if (result.archived === hrefs.length) toast?.(plural(result.archived, 'Archived {count} chat.', 'Archived {count} chats.'), { small: true });
     else toast?.(plural(hrefs.length, 'Archived {done} of {count} chat.', 'Archived {done} of {count} chats.', { done: result.archived }), { small: true });
@@ -367,10 +380,30 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
 
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = win?.MutationObserver ?? doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(schedule).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-checked'] });
+      observer = new Observer(schedule);
+      observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-checked'] });
       win?.addEventListener?.('resize', schedule, { passive: true });
       sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      win?.removeEventListener?.('resize', schedule);
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+      stop = true;
+      archiveStop = true;
+      sync();
+      if (!archiving) {
+        stopTheme?.();
+        stopTheme = null;
+        host?.remove();
+        host = null;
+      }
     },
     sync,
     schedule,
@@ -398,8 +431,14 @@ export default {
 
   setup({ doc, win, settings, diagnostics, enabled, toast }) {
     const picker = createSelectAll({ doc, win, enabled, toast });
-    whenBodyReady(() => picker.start(), doc);
-    settings?.subscribe(() => picker.schedule());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => picker.start(),
+      stop: () => picker.stop(),
+      update: () => picker.schedule(),
+      settings,
+    });
     diagnostics?.add('Chats ticked by Select all', () => String(picker.selected()));
     diagnostics?.add('Chats archived by Archive', () => String(picker.archived()));
   },

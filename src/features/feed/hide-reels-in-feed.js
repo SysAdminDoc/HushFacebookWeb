@@ -11,7 +11,7 @@
 
 import { adRule } from './ad-markers.js';
 import { CANDIDATE_SELECTOR } from '../../core/dom/posts.js';
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 const REEL_LINK = 'a[href*="/reel/"]';
 const NOT_A_ROW = '[data-focus-target="stories_tray"], [role="region"], [role="dialog"], [role="complementary"], [role="navigation"]';
@@ -70,15 +70,16 @@ export default {
     diagnostics?.add('Reel rows taken out of the data', () => (net ? String(dataHidden) : "Off: the script can't reach the page's data"));
     if (!hider || !doc) return;
     let hidden = 0;
-    let queued = false;
+    let timer = null;
     // Rows this feature hid. Facebook reuses a feed unit for another story, and the post
     // tracker can't tell a reel unit was reused since it never had a post id.
     const hiddenRows = new Set();
     const onHome = () => router?.current()?.type === 'home';
+    const live = () => enabled() && onHome();
     const stillRow = (row) => [...row.querySelectorAll(REEL_LINK)].some((link) => reelRowOf(link) === row);
 
     function sweep(root = doc.body) {
-      if (!enabled() || !onHome() || !root) return;
+      if (!live() || !root) return;
       for (const row of hiddenRows) {
         if (row.isConnected && stillRow(row)) continue;
         hiddenRows.delete(row);
@@ -98,12 +99,12 @@ export default {
       }
     }
 
+    const host = win ?? globalThis;
     // One sweep per burst of changes: rows fill in over several frames.
     function schedule() {
-      if (queued) return;
-      queued = true;
-      (win ?? globalThis).setTimeout(() => {
-        queued = false;
+      if (timer !== null || !live()) return;
+      timer = host.setTimeout(() => {
+        timer = null;
         try {
           sweep();
         } catch (error) {
@@ -113,37 +114,55 @@ export default {
     }
 
     const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer((records) => {
-      for (const record of records) {
-        if (hiddenRows.size && [...hiddenRows].some((row) => row.contains(record.target))) {
-          schedule();
-          return;
-        }
-        for (const node of record.addedNodes) {
-          if (node.nodeType === 1 && (node.matches(REEL_LINK) || node.querySelector(REEL_LINK))) {
-            schedule();
-            return;
+    let observer = null;
+    followActive({
+      doc,
+      active: live,
+      start: () => {
+        if (observer || !doc.body) return;
+        observer = new Observer((records) => {
+          for (const record of records) {
+            if (hiddenRows.size && [...hiddenRows].some((row) => row.contains(record.target))) {
+              schedule();
+              return;
+            }
+            for (const node of record.addedNodes) {
+              if (node.nodeType === 1 && (node.matches(REEL_LINK) || node.querySelector(REEL_LINK))) {
+                schedule();
+                return;
+              }
+            }
           }
+        });
+        observer.observe(doc.body, { childList: true, subtree: true });
+        schedule();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (timer !== null) {
+          host.clearTimeout(timer);
+          timer = null;
         }
-      }
+        if (!enabled()) {
+          hiddenRows.clear();
+          hider.showAll('Reels');
+        }
+      },
+      update: schedule,
+      settings,
+      router,
     });
-    const begin = () => {
-      observer.observe(doc.body, { childList: true, subtree: true });
-      schedule();
-    };
-    whenBodyReady(begin, doc);
 
     let on = enabled();
-    settings.subscribe(() => {
+    settings?.subscribe?.(() => {
       if (enabled() === on) return;
       on = enabled();
-      if (on) schedule();
-      else {
+      if (!on) {
         hiddenRows.clear();
         hider.showAll('Reels');
       }
     });
-    router?.subscribe(() => schedule());
     diagnostics?.add('Reel rows hidden', () => String(hidden));
   },
 };

@@ -14,7 +14,7 @@
 // Only a list on screen gets pressed, so nothing is asked of Facebook before you open one.
 // Works in content mode.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { t } from '../../core/i18n.js';
 
 export const PICK_KEY = 'keepNotificationsFilter.pick';
@@ -35,10 +35,13 @@ const TYPING = 'input, textarea, select, [contenteditable]:not([contenteditable=
 const buttonsOf = (bar) => [...bar.querySelectorAll(BUTTONS)];
 const drawn = (element) => element.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true;
 
-export function createFilterKeeper({ doc, storage, enabled, onPage = () => false, trusted = (event) => event.isTrusted, setTimer = (fn, ms) => setTimeout(fn, ms), now = () => Date.now() }) {
+export function createFilterKeeper({ doc, storage, enabled, onPage = () => false, trusted = (event) => event.isTrusted, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id), now = () => Date.now() }) {
   const known = new WeakSet();
   let presses = new WeakMap(); // toolbar -> times the script pressed in it since your last input
   let timer = null;
+  let observer = null;
+  let listening = false;
+  const lookTimers = new Set();
   let watchUntil = 0;
 
   const kept = () => {
@@ -79,7 +82,14 @@ export function createFilterKeeper({ doc, storage, enabled, onPage = () => false
     if (!enabled() || !kept()) return;
     presses = new WeakMap();
     watchUntil = now() + WATCH_MS;
-    for (const ms of LOOKS) setTimer(apply, ms);
+    for (const ms of LOOKS) {
+      let id = null;
+      id = setTimer(() => {
+        lookTimers.delete(id);
+        apply();
+      }, ms);
+      lookTimers.add(id);
+    }
   }
 
   // Your own click, or Enter or Space, on All or Unread is the pick. The script's click() comes
@@ -100,15 +110,36 @@ export function createFilterKeeper({ doc, storage, enabled, onPage = () => false
 
   return {
     start() {
-      doc.addEventListener('click', onInput, true);
-      doc.addEventListener('keydown', onInput, true);
+      if (observer || !doc.body) return;
+      if (!listening) {
+        listening = true;
+        doc.addEventListener('click', onInput, true);
+        doc.addEventListener('keydown', onInput, true);
+      }
       // The Notifications page draws its list on its own, with no click to wait for, and the
       // bell's list gets the same for a few seconds after a click.
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled() && (onPage() || now() < watchUntil) && kept()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
       apply();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (listening) {
+        listening = false;
+        doc.removeEventListener('click', onInput, true);
+        doc.removeEventListener('keydown', onInput, true);
+      }
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
+      for (const id of lookTimers) clearTimer(id);
+      lookTimers.clear();
+      watchUntil = 0;
     },
     apply,
     lookSoon,
@@ -130,10 +161,16 @@ export default {
   setup({ doc, router, storage, settings, enabled, diagnostics, actions, toast }) {
     if (!doc) return;
     const keeper = createFilterKeeper({ doc, storage, enabled, onPage: () => router?.current()?.type === 'notifications' });
-    whenBodyReady(() => keeper.start(), doc);
+    followActive({
+      doc,
+      active: enabled,
+      start: () => keeper.start(),
+      stop: () => keeper.stop(),
+      update: () => keeper.apply(),
+      settings,
+    });
     // Back or Forward onto the Notifications page may draw it before the route says so.
-    router?.subscribe?.(() => keeper.lookSoon());
-    settings?.subscribe?.(() => keeper.apply());
+    router?.subscribe?.(() => { if (enabled()) keeper.lookSoon(); });
     diagnostics?.add('Notifications filter kept', () => pickLabel(keeper.kept()));
     // The notice waits for the save, so a failed one gets the panel's "failed, try again" instead.
     actions?.add('Open Notifications on All again', async () => {

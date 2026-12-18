@@ -8,7 +8,7 @@
 // Only comment boxes on a post count (in a feed post, a post's page or a post opened over the
 // feed), so a chat window's own GIF and sticker buttons are never touched. Works in content mode.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const MARK = 'data-hfw-comment-sticker';
 const FORMS = 'form[role="presentation"]';
@@ -40,8 +40,9 @@ export function markStickerButtons(doc) {
   return marked;
 }
 
-export function createStickerHider({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createStickerHider({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   let hidden = 0;
 
   function sync() {
@@ -59,10 +60,21 @@ export function createStickerHider({ doc, enabled, setTimer = (fn, ms) => setTim
 
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
+      sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
       sync();
     },
     sync,
@@ -82,9 +94,14 @@ export default {
 
   setup({ doc, settings, diagnostics, enabled }) {
     const hider = createStickerHider({ doc, enabled });
-    const begin = () => hider.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => hider.schedule());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => hider.start(),
+      stop: () => hider.stop(),
+      update: () => hider.schedule(),
+      settings,
+    });
     diagnostics?.add('Comment box buttons hidden', () => String(hider.hidden()));
   },
 };

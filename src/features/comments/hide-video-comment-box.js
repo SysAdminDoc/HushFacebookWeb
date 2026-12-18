@@ -16,7 +16,7 @@
 // box's padding behind, so what hides is the box's row: its outermost wrapper with no words of its
 // own beyond the box's, short of the column.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const MARK = 'data-hfw-video-comment-box';
 const VIDEO = '[data-pagelet="WatchPermalinkVideo"]';
@@ -82,8 +82,9 @@ export function markVideoCommentBoxes(doc) {
   return marked;
 }
 
-export function createVideoCommentBoxHider({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createVideoCommentBoxHider({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let timer = null;
+  let observer = null;
   let hidden = 0;
 
   function sync() {
@@ -101,10 +102,21 @@ export function createVideoCommentBoxHider({ doc, enabled, setTimer = (fn, ms) =
 
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
+      sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
       sync();
     },
     sync,
@@ -124,8 +136,14 @@ export default {
 
   setup({ doc, settings, diagnostics, enabled }) {
     const hider = createVideoCommentBoxHider({ doc, enabled });
-    whenBodyReady(() => hider.start(), doc);
-    settings?.subscribe(() => hider.schedule());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => hider.start(),
+      stop: () => hider.stop(),
+      update: () => hider.schedule(),
+      settings,
+    });
     diagnostics?.add('Video comment boxes hidden', () => String(hider.hidden()));
   },
 };

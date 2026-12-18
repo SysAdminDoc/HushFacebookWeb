@@ -33,7 +33,7 @@
 // its own, in front of it, with nothing drawn after it. Contacts would need its word, so it isn't
 // touched.
 
-import { whenRootReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const WIDE_MARK = 'data-hfw-wide-feed';
 export const FILL_MARK = 'data-hfw-wide-fill';
@@ -160,37 +160,53 @@ export default {
   setup({ doc, router, settings, enabled }) {
     if (!doc) return;
     const onHome = () => router?.current()?.type === 'home';
-    let queued = false;
+    const live = () => enabled() && onHome();
+    let frameId = null;
+    const view = doc.defaultView;
+    // Before the browser paints the change, once however many changes came in.
+    const requestFrame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+    const cancelFrame = view?.cancelAnimationFrame ? (id) => view.cancelAnimationFrame(id) : (id) => clearTimeout(id);
     const check = () => {
-      queued = false;
-      const live = enabled() && onHome();
-      const wrappers = live ? feedWrappers(doc) : [];
+      frameId = null;
+      const active = live();
+      const wrappers = active ? feedWrappers(doc) : [];
       sync(doc, WIDE_MARK, new Map(wrappers.map((block) => [block, ''])));
       sync(doc, FILL_MARK, new Map((view ? fillBlocks(wrappers, view) : []).map((block) => [block, ''])));
-      const columns = live ? sideColumns(doc) : [];
+      const columns = active ? sideColumns(doc) : [];
       sync(doc, BIRTHDAYS_MARK, new Map(columns.flatMap(birthdaysBlocks).map((block) => [block, ''])));
       // After the Birthdays mark, so each column is judged as it's drawn now.
       sync(doc, FOLDED_MARK, new Map(columns.filter((column) => !showsSomething(column)).map((column) => [column, ''])));
     };
-    const view = doc.defaultView;
-    // Before the browser paints the change, once however many changes came in.
-    const frame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
     const schedule = () => {
-      if (queued) return;
-      queued = true;
-      frame(check);
+      if (frameId !== null) return;
+      frameId = requestFrame(check);
     };
     const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer(() => {
-      if (enabled() && onHome()) schedule();
+    let observer = null;
+    followActive({
+      doc,
+      root: true,
+      active: live,
+      start: () => {
+        if (observer || !doc.documentElement) return;
+        observer = new Observer(() => {
+          if (live()) schedule();
+        });
+        observer.observe(doc.documentElement, { childList: true, subtree: true });
+        check();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (frameId !== null) {
+          cancelFrame(frameId);
+          frameId = null;
+        }
+        check();
+      },
+      update: schedule,
+      settings,
+      router,
     });
-    // A new address, the switch or the Birthdays option can change what's left in the column
-    // without Facebook changing the page.
-    router?.subscribe?.(schedule);
-    settings?.subscribe?.(schedule);
-    whenRootReady(() => {
-      observer.observe(doc.documentElement, { childList: true, subtree: true });
-      check();
-    }, doc);
   },
 };

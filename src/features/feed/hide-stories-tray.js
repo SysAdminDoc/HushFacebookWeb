@@ -12,7 +12,7 @@
 // sibling rule can't do that: "div:has(+ div [tray])" also matched Facebook's top bar, whose
 // next sibling holds the whole page (live check, 2026-10-11).
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 const HOME = 'html[data-hfw-route="home"]';
 const TRAY = '[data-focus-target="stories_tray"]';
@@ -63,13 +63,20 @@ export default {
     return `${selectors.join(',\n')} { display: none !important; }`;
   },
 
-  setup({ doc, win, log, option, enabled }) {
+  setup({ doc, win, log, option, router, settings, enabled }) {
     if (!doc) return;
-    let queued = false;
+    const onHome = () => !router || router.current()?.type === 'home';
+    const active = () => enabled() && Boolean(option('composer')) && onHome();
+    const host = win ?? globalThis;
+    let timer = null;
     let marked = null;
+    let observer = null;
     const mark = () => {
-      queued = false;
-      if (!enabled() || !option('composer')) return;
+      if (timer !== null) {
+        host.clearTimeout(timer);
+        timer = null;
+      }
+      if (!active()) return;
       try {
         const block = composerBlock(doc);
         if (!block) return;
@@ -79,18 +86,38 @@ export default {
         log?.error("Looking for the What's on your mind box failed", error);
       }
     };
+    const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
     // Facebook draws Home again after a visit elsewhere, so a mark that left the page is
     // looked for again.
-    const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer(() => {
-      if (queued || marked?.isConnected) return;
-      queued = true;
-      (win ?? globalThis).setTimeout(mark, 200);
+    followActive({
+      doc,
+      active,
+      start: () => {
+        if (observer || !doc.body) return;
+        observer = new Observer(() => {
+          if (timer !== null || marked?.isConnected) return;
+          timer = host.setTimeout(() => {
+            timer = null;
+            mark();
+          }, 200);
+        });
+        observer.observe(doc.body, { childList: true, subtree: true });
+        mark();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (timer !== null) {
+          host.clearTimeout(timer);
+          timer = null;
+        }
+        marked = null;
+      },
+      update: () => {
+        if (!marked?.isConnected) mark();
+      },
+      settings,
+      router,
     });
-    const begin = () => {
-      observer.observe(doc.body, { childList: true, subtree: true });
-      mark();
-    };
-    whenBodyReady(begin, doc);
   },
 };

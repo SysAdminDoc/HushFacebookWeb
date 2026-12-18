@@ -13,7 +13,7 @@
 // the profile's left column its Intro and Photos headings. The Create post dialog the box opens
 // is outside [role=main] and a comment box is inside its post, so neither is looked at.
 
-import { whenRootReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const POST_BOX_MARK = 'data-hfw-post-box';
 
@@ -65,41 +65,60 @@ export default {
   webOnly: true,
   css: POST_BOX_CSS,
 
-  setup({ doc, router, enabled }) {
+  setup({ doc, router, settings, enabled }) {
     if (!doc) return;
     const onPage = () => PAGES.includes(router?.current()?.type);
-    let queued = false;
+    const live = () => enabled() && onPage();
+    let frameId = null;
+    const view = doc.defaultView;
+    // Before the browser paints the change, once however many changes came in.
+    const requestFrame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+    const cancelFrame = view?.cancelAnimationFrame ? (id) => view.cancelAnimationFrame(id) : (id) => clearTimeout(id);
     const check = () => {
-      queued = false;
+      frameId = null;
       const marks = [...doc.querySelectorAll(`[${POST_BOX_MARK}]`)];
-      const live = enabled() && onPage();
+      const active = live();
       // Most changes are posts coming in below a box already found.
-      if (live && marks.length === 1 && isPostBox(marks[0])) return;
-      const box = live ? postBox(doc) : null;
+      if (active && marks.length === 1 && isPostBox(marks[0])) return;
+      const box = active ? postBox(doc) : null;
       // React reuses blocks when it draws a page again, and a mark never outlives its page.
       for (const marked of marks) {
         if (marked !== box) marked.removeAttribute(POST_BOX_MARK);
       }
       if (box && !box.hasAttribute(POST_BOX_MARK)) box.setAttribute(POST_BOX_MARK, '');
     };
-    const view = doc.defaultView;
-    // Before the browser paints the change, once however many changes came in.
-    const frame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
     const schedule = () => {
-      if (queued) return;
-      queued = true;
-      frame(check);
+      if (frameId !== null) return;
+      frameId = requestFrame(check);
     };
     const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
-    const observer = new Observer(() => {
-      if (enabled() && onPage()) schedule();
-    });
+    let observer = null;
     // The address can change after Facebook's last change to the page (content mode reads it
     // every half second).
-    router?.subscribe?.(schedule);
-    whenRootReady(() => {
-      observer.observe(doc.documentElement, { childList: true, subtree: true });
-      check();
-    }, doc);
+    followActive({
+      doc,
+      root: true,
+      active: live,
+      start: () => {
+        if (observer || !doc.documentElement) return;
+        observer = new Observer(() => {
+          if (live()) schedule();
+        });
+        observer.observe(doc.documentElement, { childList: true, subtree: true });
+        check();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (frameId !== null) {
+          cancelFrame(frameId);
+          frameId = null;
+        }
+        check();
+      },
+      update: schedule,
+      settings,
+      router,
+    });
   },
 };

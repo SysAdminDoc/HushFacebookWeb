@@ -46,7 +46,7 @@
 // between them. Everything after the name's block in that column is marked, only on those list
 // pages (by address), never in a post or a comment.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { isComment } from '../../core/dom/posts.js';
 
 export const MARK = 'data-hfw-plain';
@@ -249,17 +249,15 @@ export default {
 
   setup({ doc, router, settings, diagnostics, enabled, option }) {
     const marker = createPlainMarker({ doc, enabled, option: (key) => option?.(key), route: () => router?.current() });
-    const follow = () => {
-      if (!enabled()) {
-        marker.stop();
-        return;
-      }
-      whenBodyReady(() => { if (enabled()) marker.start(); }, doc);
-      marker.schedule();
-    };
-    whenBodyReady(() => { if (enabled()) marker.start(); }, doc);
-    settings?.subscribe(follow);
-    router?.subscribe(() => { if (enabled()) marker.schedule(); });
+    followActive({
+      doc,
+      active: enabled,
+      start: () => marker.start(),
+      stop: () => marker.stop(),
+      update: () => marker.schedule(),
+      settings,
+      router,
+    });
     diagnostics?.add('Plainer pages', () => {
       const { colored, detail } = marker.marked();
       return `colored posts ${colored}, list lines ${detail}`;
