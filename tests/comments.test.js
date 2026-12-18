@@ -421,7 +421,9 @@ test('every folded reply is opened, new ones too, and the rounds rest after five
   }
   const expander = createReplyExpander({ doc, win: globalThis, inPage: () => false, enabled: () => true, delay: 5 });
   expander.wake();
-  await wait(120);
+  // About eight rounds of 5 ms, but Windows can stretch each timer to its 15.6 ms tick, so the
+  // wait is for the rounds to rest rather than a fixed time.
+  for (const end = Date.now() + 3000; expander.state().running && Date.now() < end;) await wait(10);
   assert.deepEqual(clicked.sort(), ['12 Replies', 'View 1 reply', 'View 2 more replies', 'View all 3 replies', 'View more replies']);
   assert.equal(expander.state().running, false, 'resting');
   assert.equal(expander.state().idle, 5);
