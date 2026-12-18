@@ -3,9 +3,9 @@
 ## v0.0.69 (2026-12-18, unreleased)
 
 * Downloads can keep just the sound now. Pick Audio only (.m4a) as the video quality and a save keeps only the audio track, whenever Facebook sends the sound as a track of its own.
-* Copy clean link in post menus is a new switch under Privacy, Links. It puts Copy clean link in a post's three-dot menu, which copies the post's address without tracking or comment bits, no Share sheet needed.
+* Copy clean link in post menus is a new switch under Privacy, Links. It puts Copy clean link in a post's three-dot menu. That copies the post's address without tracking or comment bits, and you don't have to open the Share sheet.
 * Stop reels from looping is a new switch under Video, Reels and stories. A reel pauses when it ends instead of starting over, or goes on to the next reel if you'd rather. Press Play on a paused reel and it starts from the beginning.
-* Hold a reel for 2x lets you pick the speed while you hold: 1.5x, 2x, 2.5x or 3x.
+* Hold a reel for 2x lets you pick the speed while you hold (1.5x, 2x, 2.5x or 3x).
 * Filter Marketplace listings can hide placeholder prices like 0, 1, 123 or 1,234. It also has a word and seller list of its own that only Marketplace reads.
 * Highlight posts by words or people is a new switch under Feed, Your filters. Posts matching its word or name lists get a colored bar along their edge in your feeds and in search results, in blue, gold, green, purple or red. On a right-to-left Facebook the bar sits on the right.
 * The settings panel got a polish pass. Notices in the open panel sit above its footer now, where they used to cover it. Diagnostics shows its details in a card with a line between rows, and warnings and errors in its log get a tinted row with a colored edge. On Overview, the hidden posts count sits beside its Show them button and the page tiles' counts line up across each row. A Quick setup's count turns blue once part of it is on.
