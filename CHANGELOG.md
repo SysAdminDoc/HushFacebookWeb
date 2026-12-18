@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.0.69 (2026-12-18, unreleased)
+## v0.0.69 (2026-12-18)
+
+This release carries every change since 0.0.64, so 0.0.65 through 0.0.69. The new parts are audio-only saves, Copy clean link in post menus, Stop reels from looping and Highlight posts by words or people. Most of the rest makes the script do less work while its switches are off, along with fixes across the settings panel and the browser extension.
 
 * Downloads can keep just the sound now. Pick Audio only (.m4a) as the video quality and a save keeps only the audio track, whenever Facebook sends the sound as a track of its own.
 * Copy clean link in post menus is a new switch under Privacy, Links. It puts Copy clean link in a post's three-dot menu. That copies the post's address without tracking or comment bits, and you don't have to open the Share sheet.
