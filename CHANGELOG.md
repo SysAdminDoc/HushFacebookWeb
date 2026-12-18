@@ -1,7 +1,9 @@
 # Changelog
 
-## v0.0.65 (2026-12-18, unreleased)
+## v0.0.66 (2026-12-18, unreleased)
 
+* Settings and on-page controls got a visual and interaction polish pass across dark mode, light mode, and high-contrast mode. Toasts inside the open panel now float cleanly above the footer instead of covering it. Diagnostics now uses the same card layout, section headings, full-width row dividers, and severity-highlighted log lines as the rest of the panel. Overview aligns tile counts across every column, lays out the hidden-post summary horizontally with its Show them button, and highlights active Quick setup counts. Pill badges and the power control were flattened onto a consistent corner radius scale, interactive focus, hover, and active states were refined across switches, buttons, search, and form inputs, and Report a problem and Buy me a coffee now show external-link indicators.
+* Export lists' floating bar and Select all chats' floating buttons now follow Facebook's light and dark themes automatically instead of staying dark on light pages, with matching shadows, reduced-motion handling, and accessible focus rings. View profile on Marketplace sellers now shows a clear focus ring, and Download beside Share includes hover tooltips in icon-only mode.
 * Scrolling and page updates are lighter. Switched-off post checks no longer schedule retry timers for every post, switched-off DOM watchers (Hide counts, Hide Follow and Join buttons, Plainer pages, Show every reply, and comment filters) stop watching the page while off, and the `JSON.parse` hook skips disabled and off-surface rules before scanning text. The post tracker skips link rescans on unrelated mutations inside known posts, the ad label cache stops reading past short labels, settings search caches folded text per language, and feature styles skip rewriting unchanged CSS.
 * In the browser extension, Instant Games frames now load a small game-only script (`games-main.js`) instead of Facebook's full 1.8 MB bundle.
 * Direct `fetch` file downloads now honor their timeout setting just like userscript manager requests do.
