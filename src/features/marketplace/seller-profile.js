@@ -42,7 +42,8 @@ a[${MARK}] {
   white-space: nowrap !important;
   text-decoration: none !important;
 }
-a[${MARK}]:hover, a[${MARK}]:focus-visible { text-decoration: underline !important; }`;
+a[${MARK}]:hover, a[${MARK}]:focus-visible { text-decoration: underline !important; }
+a[${MARK}]:focus-visible { outline: 2px solid var(--blue-link, #0866ff) !important; outline-offset: 2px !important; border-radius: 4px !important; }`;
 
 // The seller's id in a Marketplace profile link, or null.
 export function sellerId(href, base) {

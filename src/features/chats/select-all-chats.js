@@ -31,7 +31,8 @@
 
 import { whenBodyReady } from '../../core/env.js';
 import { plural, t } from '../../core/i18n.js';
-import { uiTokens } from '../../ui/styles.js';
+import { watchPageTheme } from '../../ui/page-theme.js';
+import { uiLightTokens, uiTokens } from '../../ui/styles.js';
 
 export const BAR = '#inbox-bulk-actions-buttons';
 const BOX = '[role="checkbox"][aria-checked]';
@@ -56,18 +57,21 @@ const POLL = 100;
 
 const CSS = `
 :host { all: initial; ${uiTokens} color-scheme: dark; }
+:host([data-theme="light"]) { ${uiLightTokens} color-scheme: light; }
 button {
   position: fixed; z-index: 2147483000; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 36px; padding: 8px 12px; border: 1px solid var(--surface1); border-radius: 6px;
-  background: var(--base); color: var(--text); font: 600 13px/1.2 system-ui, sans-serif;
-  cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); box-sizing: border-box;
-  transition: transform 0.12s ease, background 0.12s ease;
+  min-height: 36px; padding: 8px 12px; border: 1px solid var(--surface1); border-radius: 8px;
+  background: var(--base); color: var(--text); font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer; backdrop-filter: blur(8px); box-shadow: 0 6px 20px var(--shadow-md); box-sizing: border-box;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
-button:hover { background: var(--selected); transform: translateY(-1px); }
+button:hover { background: var(--selected); border-color: var(--tile-hover-border); transform: translateY(-1px); }
+button:active { background: var(--surface1); transform: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button[hidden] { display: none; }
-button[aria-busy="true"] { cursor: progress; }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+button[aria-busy="true"] { border-color: var(--accent); cursor: progress; }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover { transform: none; } }
+@media (forced-colors: active) { button { border: 1px solid CanvasText; } button[aria-busy="true"] { border-color: Highlight; } }
 `;
 
 // The chat checkboxes in the list now: role=checkbox rows holding a link to a chat.
@@ -194,6 +198,7 @@ export async function archiveChats({ doc, hrefs, wait, stopped = () => false }) 
 export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
   let host = null;
   let button = null;
+  let stopTheme = null;
   let timer = null;
   let running = false;
   let stop = false;
@@ -205,6 +210,7 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
 
   function mount() {
     if (host?.isConnected) return;
+    stopTheme?.();
     host = doc.createElement('div');
     host.setAttribute('data-hushfacebook-web', 'select-all-chats');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -219,6 +225,10 @@ export function createSelectAll({ doc, win, enabled, toast, setTimer = (fn, ms) 
     archive.hidden = true;
     archive.addEventListener('click', onArchive);
     shadow.append(style, button, archive);
+    stopTheme = watchPageTheme(doc, (theme) => {
+      if (theme === 'light') host.dataset.theme = 'light';
+      else delete host.dataset.theme;
+    });
     (doc.body ?? doc.documentElement).append(host);
   }
 

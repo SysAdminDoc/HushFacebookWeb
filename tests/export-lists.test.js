@@ -589,3 +589,16 @@ test("the bar keeps clear of the blocked list's dialog and its close button (liv
   people.refresh();
   assert.deepEqual(people.bar.state().place, { bottom: '', maxWidth: '' }, 'a list on the page keeps the top corner');
 });
+
+test("the export bar follows Facebook's light and dark theme", async () => {
+  const win = page(profileMain(card('https://www.facebook.com/a.one', 'A One')), FOLLOWING);
+  win.document.documentElement.classList.add('__fb-light-mode');
+  const { ctl } = start(win, { net: false });
+  ctl.refresh();
+  const host = win.document.querySelector('[data-hushfacebook-web="export"]');
+  assert.equal(host?.dataset.theme, 'light');
+  win.document.documentElement.classList.remove('__fb-light-mode');
+  win.document.documentElement.classList.add('__fb-dark-mode');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(host?.dataset.theme, undefined);
+});

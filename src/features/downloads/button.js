@@ -50,17 +50,19 @@ const CSS = `
 :host { all: initial; ${uiTokens} color-scheme: dark; }
 button {
   position: fixed; z-index: 2147483000; display: inline-flex; align-items: center; gap: 6px;
-  min-height: 36px; padding: 9px 12px; border: 1px solid var(--surface1); border-radius: 6px;
-  background: var(--base); color: var(--text); font: 600 13px/1.2 system-ui, sans-serif;
-  cursor: pointer; backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  transition: transform 0.12s ease, background 0.12s ease;
+  min-height: 36px; padding: 9px 12px; border: 1px solid var(--surface1); border-radius: 8px;
+  background: var(--base); color: var(--text); font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer; backdrop-filter: blur(8px); box-shadow: 0 6px 20px var(--shadow-md);
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
-button:hover { background: var(--selected); transform: translateY(-1px); }
+button:hover { background: var(--selected); border-color: var(--tile-hover-border); transform: translateY(-1px); }
+button:active { background: var(--surface1); transform: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button[hidden] { display: none; }
-button[aria-busy="true"] { cursor: progress; opacity: 0.8; }
+button[aria-busy="true"] { border-color: var(--accent); cursor: progress; opacity: 0.85; }
 svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover { transform: none; } }
+@media (forced-colors: active) { button { border: 1px solid CanvasText; } }
 `;
 
 // Set on each floating button's box, so the Download and Pop out buttons see through each other.

@@ -103,20 +103,21 @@ export function hideCss({ notes }) {
     // Loose text right inside the mark has no element to hide, so it shrinks to nothing.
     `${mark} { font-size: 0 !important; }`,
     // Facebook's mark is a display:contents wrapper, which can't take focus.
-    `${mark} { display: flex !important; gap: 8px; border-radius: 6px; }`,
-    `${mark}::before { content: attr(${NOTE}); display: block; flex: 1 1 auto; padding: 12px 16px; border: 1px solid var(--hfw-note-border); border-radius: 6px; background: var(--hfw-note-bg); font: 600 13px/1.4 system-ui, sans-serif; color: var(--hfw-note-text); cursor: pointer; }`,
-    `${mark}:hover:not(:has(> :hover))::before { text-decoration: underline; }`,
+    `${mark} { display: flex !important; gap: 8px; border-radius: 8px; }`,
+    `${mark}::before { content: attr(${NOTE}); display: block; flex: 1 1 auto; padding: 12px 16px; border: 1px solid var(--hfw-note-border); border-radius: 8px; background: var(--hfw-note-bg); font: 600 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--hfw-note-text); cursor: pointer; transition: background 0.12s ease; }`,
+    `${mark}:hover:not(:has(> :hover))::before { text-decoration: underline; background: var(--hfw-note-bg-strong); }`,
     // The ring sits on Facebook's page, so a halo in the note's own background fills the gap and
     // runs under it, keeping the ring clear of whatever the page has there.
     `${mark}:focus-visible { outline: 2px solid var(--hfw-note-text) !important; outline-offset: 2px; box-shadow: 0 0 0 4px var(--hfw-note-bg) !important; }`,
     // Facebook's own element, so its classes' look goes first.
-    `${all} { all: unset !important; display: block !important; flex: none !important; border-radius: 6px !important; cursor: pointer !important; font-size: 0 !important; }`,
+    `${all} { all: unset !important; display: block !important; flex: none !important; border-radius: 8px !important; cursor: pointer !important; font-size: 0 !important; }`,
     `${all} > * { display: none !important; }`,
-    `${all}::before { all: unset !important; content: ${JSON.stringify(t(SHOW_ALL))} !important; display: block !important; padding: 12px 16px !important; border: 1px solid var(--hfw-note-border) !important; border-radius: 6px !important; background: var(--hfw-note-bg-strong) !important; font: 600 13px/1.4 system-ui, sans-serif !important; color: var(--hfw-note-text) !important; white-space: nowrap !important; }`,
+    `${all}::before { all: unset !important; content: ${JSON.stringify(t(SHOW_ALL))} !important; display: block !important; padding: 12px 16px !important; border: 1px solid var(--hfw-note-border) !important; border-radius: 8px !important; background: var(--hfw-note-bg-strong) !important; font: 600 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; color: var(--hfw-note-text) !important; white-space: nowrap !important; }`,
     `${all}::after { content: none !important; }`,
     `${all}:hover::before { text-decoration: underline !important; }`,
     // Important, or the all: unset above puts the ring back on the edge, outside its halo.
     `${all}:focus-visible { outline: 2px solid var(--hfw-note-text) !important; outline-offset: 2px !important; box-shadow: 0 0 0 4px var(--hfw-note-bg) !important; }`,
+    `@media (prefers-reduced-motion: reduce) { ${mark}::before { transition: none; } }`,
     `[${HELD}] { display: block !important; }`,
     // What each of Facebook's modes sets the colors above to (note-colors.js).
     NOTE_COLORS,

@@ -17,27 +17,33 @@
 // narrow for even two buttons a row.
 
 import { t } from '../../core/i18n.js';
-import { uiTokens } from '../../ui/styles.js';
+import { watchPageTheme } from '../../ui/page-theme.js';
+import { uiLightTokens, uiTokens } from '../../ui/styles.js';
 
 const CSS = `
 :host { all: initial; ${uiTokens} color-scheme: dark; }
+:host([data-theme="light"]) { ${uiLightTokens} color-scheme: light; }
 .bar {
   position: fixed; z-index: 2147483000; top: 72px; inset-inline-end: 16px; max-width: calc(100vw - 32px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px;
-  border: 1px solid var(--surface1); border-radius: 8px; background: var(--base); color: var(--text);
-  font: 600 13px/1.2 system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--surface1); border-radius: 10px; background: var(--base); color: var(--text);
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  backdrop-filter: blur(8px); box-shadow: 0 6px 20px var(--shadow-md);
 }
 .bar[hidden] { display: none; }
 .count { padding: 0 6px; color: var(--subtext); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 button {
   min-height: 32px; padding: 7px 11px; border: 1px solid var(--surface1); border-radius: 6px;
   background: var(--surface0); color: var(--text); font: inherit; cursor: pointer;
-  transition: transform 0.12s ease, background 0.12s ease;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
-button:hover { background: var(--selected); transform: translateY(-1px); }
+button:hover:not(:disabled) { background: var(--selected); border-color: var(--tile-hover-border); transform: translateY(-1px); }
+button:active:not(:disabled) { background: var(--surface1); transform: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button[data-loading="true"] { border-color: var(--accent); }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover { transform: none; } }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button[data-loading="true"] { background: var(--selected); border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover:not(:disabled) { transform: none; } }
+@media (forced-colors: active) { .bar, button { border: 1px solid CanvasText; } button[data-loading="true"] { border-color: Highlight; } }
 `;
 
 // Events that stop at the bar's box (see the top).
@@ -53,6 +59,7 @@ export function createListBar({ doc, onLoad, onSave }) {
   let bar = null;
   let count = null;
   let buttons = null;
+  let stopTheme = null;
 
   function mount() {
     if (host?.isConnected) return;
@@ -88,6 +95,10 @@ export function createListBar({ doc, onLoad, onSave }) {
       };
       bar.append(count, ...Object.values(buttons));
       shadow.append(style, bar);
+      stopTheme = watchPageTheme(doc, (theme) => {
+        if (theme === 'light') host.dataset.theme = 'light';
+        else delete host.dataset.theme;
+      });
     }
     (doc.body ?? doc.documentElement).append(host);
   }
@@ -169,6 +180,8 @@ export function createListBar({ doc, onLoad, onSave }) {
     }),
     press: (role) => buttons?.[role]?.click(),
     remove() {
+      stopTheme?.();
+      stopTheme = null;
       host?.remove();
       host = null;
     },

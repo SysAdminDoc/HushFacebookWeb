@@ -72,6 +72,7 @@ button {
   margin: 0; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
   color: var(--hfw-ink); font-family: inherit; font-size: 0.9375rem; font-weight: 600; line-height: 1.3334;
   white-space: nowrap; overflow: hidden; cursor: pointer;
+  transition: background 0.12s ease, opacity 0.12s ease;
 }
 button:hover { background: var(--hover-overlay, var(--selected)); }
 button:active { background: var(--press-overlay, var(--selected)); }
@@ -81,6 +82,7 @@ svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--hfw-icon)
 .word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :host([data-compact]) .word { display: none; }
 :host([data-compact]) button { padding: 0 8px; }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
 `;
 
 // The row a Share marker sits in, and Share's box in it (the row's child holding the marker), or
@@ -183,7 +185,9 @@ export function createShareDownloads({
     const busy = saving.has(entry.post);
     if (busy) entry.button.setAttribute('aria-busy', 'true');
     else entry.button.removeAttribute('aria-busy');
-    entry.word.textContent = t(busy ? 'Saving' : 'Download');
+    const text = t(busy ? 'Saving' : 'Download');
+    entry.word.textContent = text;
+    entry.button.title = text;
   }
 
   function build(spot, post) {
