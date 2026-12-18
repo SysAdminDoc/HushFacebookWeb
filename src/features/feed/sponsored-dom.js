@@ -334,7 +334,7 @@ export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, o
     settled.delete(element);
   }
 
-  function check(element) {
+  function check(element, { reportAdButton = true } = {}) {
     if (!enabled() || settled.has(element) || !element.isConnected) return;
     const result = readAdSignals(element, { labelCache });
     if (result?.signal) {
@@ -344,13 +344,16 @@ export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, o
       if (hider.hide(element, 'Sponsored', undefined, result.signal)) onAd?.(result, element);
       return;
     }
-    if (result?.adButton && !timers.get(element)?.length) onAdButton?.(element);
+    if (reportAdButton && result?.adButton && !timers.get(element)?.length) onAdButton?.(element);
   }
 
-  // The retries are set before the first look, so an ad button with no label yet is only
-  // reported after the last one.
+  // Run an immediate check first so disabled states and instant matches schedule zero retry
+  // timers, while deferring adButton reporting until the final retry completes.
   function track({ element }) {
     forget(element);
+    if (!enabled()) return;
+    check(element, { reportAdButton: false });
+    if (settled.has(element) || !element.isConnected) return;
     const round = {};
     rounds.set(element, round);
     timers.set(element, RETRIES.map((delay) => schedule(() => {
@@ -359,24 +362,50 @@ export function watchSponsoredPosts({ posts, hider, enabled, labelCache, onAd, o
         if (rounds.get(element) === round) check(element);
       });
     }, delay)));
-    check(element);
   }
 
-  const stops = [
-    posts.on('post/add', track),
-    posts.on('post/update', ({ element }) => check(element)),
-    posts.on('post/remove', ({ element }) => forget(element)),
-  ];
+  let stops = null;
+  function attach() {
+    if (stops) return new Set();
+    let replayed = new Set();
+    stops = [
+      posts.on('post/add', (post) => {
+        replayed?.add(post.element);
+        track(post);
+      }),
+      posts.on('post/update', ({ element }) => check(element)),
+      posts.on('post/remove', ({ element }) => forget(element)),
+    ];
+    const seen = replayed;
+    replayed = null;
+    return seen;
+  }
+
+  function detach() {
+    if (stops) {
+      for (const stop of stops) stop();
+      stops = null;
+    }
+    for (const element of [...timers.keys()]) forget(element);
+  }
+
+  if (enabled()) attach();
 
   return {
     check,
-    // A fresh look at every post, after the switch comes back on.
+    // A fresh look at every post after the switch comes back on, or detach when turned off.
     recheckAll() {
-      for (const post of posts.current()) track(post);
+      if (!enabled()) {
+        detach();
+        return;
+      }
+      const replayed = !stops ? attach() : null;
+      for (const post of posts.current()) {
+        if (!replayed?.has(post.element)) track(post);
+      }
     },
     stop() {
-      for (const stop of stops) stop();
-      for (const element of [...timers.keys()]) forget(element);
+      detach();
     },
   };
 }

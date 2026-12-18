@@ -177,9 +177,13 @@ export default {
 
     const watcher = watchPostChecks({
       posts,
-      enabled: watching,
+      enabled,
+      onRemove: ({ element }) => {
+        dismissed.delete(element);
+        held.delete(element);
+      },
       check(element) {
-        if (!FILTERED.routes(route())) return true;
+        if (!watching() || !FILTERED.routes(route())) return true;
         if (held.has(element)) {
           hider.hide(element, REASON, undefined, PRESSED);
           return true;
@@ -201,12 +205,8 @@ export default {
       },
     });
     const recheck = () => {
-      if (watching()) watcher.recheckAll();
+      watcher.recheckAll();
     };
-    posts.on('post/remove', ({ element }) => {
-      dismissed.delete(element);
-      held.delete(element);
-    });
 
     // The post whose X the event is on, with what it's remembered by, or null to leave the
     // event to Facebook.
@@ -321,8 +321,8 @@ export default {
     settings?.subscribe(() => {
       if (enabled() === on) return;
       on = enabled();
-      if (on) watcher.recheckAll();
-      else hider.showAll(REASON);
+      watcher.recheckAll();
+      if (!on) hider.showAll(REASON);
     });
     // Another tab hid a post or forgot them all.
     storage?.onChange?.(HIDDEN_KEY, () => {

@@ -7,6 +7,7 @@ import { watchPostChecks } from '../src/core/dom/post-checks.js';
 import { createPostTracker } from '../src/core/dom/posts.js';
 import { createLabelCache } from '../src/core/dom/label-cache.js';
 import { watchCommentChecks } from '../src/core/dom/comment-checks.js';
+import { watchSeen } from '../src/core/dom/seen-watch.js';
 import { installNetworkHooks } from '../src/core/net/hooks.js';
 import { mountFeatureStyles } from '../src/core/style.js';
 import { fetchBlob } from '../src/core/media-fetch.js';
@@ -15,6 +16,7 @@ import * as settingsModule from '../src/core/settings.js';
 import * as schemaModule from '../src/core/storage-schema.js';
 import * as bridgeModule from '../src/core/bridge.js';
 import { createMemoryStorage } from '../src/core/storage.js';
+import forceDarkMode from '../src/features/appearance/force-dark.js';
 import hideCounts from '../src/features/feed/hide-counts.js';
 import hideFollowButtons from '../src/features/feed/hide-follow-buttons.js';
 import plainerPages from '../src/features/appearance/plainer-pages.js';
@@ -24,12 +26,31 @@ import commentOrder from '../src/features/comments/comment-order.js';
 import hideCommentStickers from '../src/features/comments/hide-comment-stickers.js';
 import hideVideoCommentBox from '../src/features/comments/hide-video-comment-box.js';
 import showAllReplies from '../src/features/comments/show-all-replies.js';
+import downloadMenu from '../src/features/downloads/download-menu.js';
 import expandLongPosts from '../src/features/feed/expand-long-posts.js';
+import hideFriendRequestsColumn from '../src/features/feed/hide-friend-requests-column.js';
+import hideOldPosts from '../src/features/feed/hide-old-posts.js';
 import hidePostBox from '../src/features/feed/hide-post-box.js';
 import hideReelsInFeed from '../src/features/feed/hide-reels-in-feed.js';
+import hideRepeatPosts from '../src/features/feed/hide-repeat-posts.js';
+import hideSeenPosts from '../src/features/feed/hide-seen-posts.js';
 import hideStoriesTray from '../src/features/feed/hide-stories-tray.js';
+import highlightPosts from '../src/features/feed/highlight-posts.js';
+import loadAhead from '../src/features/feed/load-ahead.js';
+import showLoadProgress from '../src/features/feed/load-progress.js';
+import postDates from '../src/features/feed/post-dates.js';
+import { watchPymk } from '../src/features/feed/pymk-boxes.js';
+import { watchColumnAds, watchColumnBoxes } from '../src/features/feed/sponsored-column.js';
+import { watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
+import copyCleanLink from '../src/features/links/copy-clean-link.js';
+import shareSheet from '../src/features/links/share-sheet.js';
+import { watchAdCards, watchListingCards } from '../src/features/marketplace/listing-cards.js';
+import sellerProfileLink from '../src/features/marketplace/seller-profile.js';
+import menuEntry from '../src/features/menu/menu-entry.js';
+import hideNotificationKinds, { KIND_MARK } from '../src/features/notifications/hide-kinds.js';
 import keepNotificationsFilter from '../src/features/notifications/keep-filter.js';
 import cleanUpReels from '../src/features/reels/clean-up-reels.js';
+import hidePostsByWords from '../src/features/feed/filters.js';
 
 const windows = [];
 afterEach(async () => {
@@ -45,7 +66,7 @@ function page(html = '') {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('watchPostChecks schedules zero timers while disabled and skips retries when check succeeds immediately', () => {
+test('watchPostChecks subscribes lazily when enabled, schedules zero timers while disabled, and skips retries on immediate match', () => {
   const win = page('<div id="p1"></div><div id="p2"></div>');
   const listeners = new Map();
   const posts = {
@@ -69,10 +90,12 @@ test('watchPostChecks schedules zero timers while disabled and skips retries whe
 
   const p1 = win.document.getElementById('p1');
   const p2 = win.document.getElementById('p2');
-  listeners.get('post/add')({ element: p1 });
-  assert.equal(scheduled, 0, 'no timers scheduled while disabled');
+  assert.equal(listeners.size, 0, 'does not subscribe to posts while disabled');
 
   on = true;
+  watcher.recheckAll();
+  assert.equal(listeners.has('post/add'), true, 'subscribes to posts once enabled');
+
   result = true;
   listeners.get('post/add')({ element: p1 });
   assert.equal(scheduled, 0, 'no retry timers allocated when immediate check returns true');
@@ -81,7 +104,71 @@ test('watchPostChecks schedules zero timers while disabled and skips retries whe
   result = false;
   listeners.get('post/add')({ element: p2 });
   assert.equal(scheduled, 3, 'retry timers are scheduled when immediate check returns false');
+
+  on = false;
+  listeners.get('post/add')({ element: p1 });
+  assert.equal(scheduled, 3, 'no timers scheduled if post/add fires while disabled');
+
+  watcher.recheckAll();
+  assert.equal(listeners.size, 0, 'detaches from posts when recheckAll runs while disabled');
+  assert.equal(cancelled, 3, 'pending timers cancelled on detach');
   watcher.stop();
+});
+
+test('watchSponsoredPosts subscribes lazily, skips timers while disabled or on immediate match, and reports adButton only after retries', () => {
+  const win = page(`
+    <div id="ad" aria-posinset="1"><h4><a href="/brand">Brand</a></h4><span>Sponsored</span></div>
+    <div id="btn" aria-posinset="2"><h4><a href="/brand">Brand</a></h4><div data-ad-rendering-role="cta-button"><a href="https://shop.example/">Shop now</a></div></div>
+    <div id="plain" aria-posinset="3"><h4><a href="/friend">Friend</a></h4><span>Hello</span></div>
+  `);
+  const listeners = new Map();
+  const posts = {
+    on(type, fn) {
+      listeners.set(type, fn);
+      return () => listeners.delete(type);
+    },
+    current: () => [],
+  };
+  const hidden = [];
+  const adButtons = [];
+  const queue = [];
+  let cancelled = 0;
+  let on = false;
+  const watcher = watchSponsoredPosts({
+    posts,
+    hider: { hide: (el) => { hidden.push(el); return true; } },
+    enabled: () => on,
+    onAdButton: (el) => adButtons.push(el),
+    schedule: (fn) => { queue.push(fn); return queue.length; },
+    cancel: () => { cancelled++; },
+    paint: (_el, fn) => fn(),
+  });
+
+  assert.equal(listeners.size, 0, 'no posts subscriptions while disabled');
+
+  on = true;
+  watcher.recheckAll();
+  assert.equal(listeners.has('post/add'), true, 'subscribes once enabled');
+
+  const ad = win.document.getElementById('ad');
+  listeners.get('post/add')({ element: ad });
+  assert.equal(hidden.length, 1, 'immediate match hides ad');
+  assert.equal(queue.length, 0, 'immediate match schedules 0 retry timers');
+
+  const btn = win.document.getElementById('btn');
+  listeners.get('post/add')({ element: btn });
+  assert.equal(adButtons.length, 0, 'adButton not reported before retries finish');
+  assert.equal(queue.length, 3, 'schedules 3 retries for unmatched post');
+  while (queue.length) queue.shift()();
+  assert.equal(adButtons.length, 1, 'adButton reported once final retry finishes');
+
+  const plain = win.document.getElementById('plain');
+  listeners.get('post/add')({ element: plain });
+  assert.equal(queue.length, 3);
+  on = false;
+  watcher.recheckAll();
+  assert.equal(listeners.size, 0, 'detaches from posts when disabled');
+  assert.equal(cancelled, 3, 'cancels pending retry timers on disable');
 });
 
 test('patchJsonParse skips marker scanning for disabled and non-inline rules', () => {
@@ -210,10 +297,15 @@ test('fetchBlob honors timeout on the win.fetch path', async () => {
 });
 
 test('disabled DOM features do not observe doc.body or documentElement until enabled and disconnect when turned off', () => {
-  const win = page();
+  const win = testWindow('https://www.facebook.com/marketplace/item/123456/');
+  windows.push(win);
+  win.document.documentElement.dataset.hfwRoute = 'home';
+  win.document.body.innerHTML = '<div role="list"><div role="listitem"><a href="/notif/?notif_t=birthday_reminder">Bday</a></div></div>';
   const observed = [];
   const disconnected = [];
   const ioCreated = [];
+  const ioDisconnected = [];
+  let timersWhileDisabled = 0;
   const RealObserver = win.MutationObserver;
   win.MutationObserver = class CountingObserver {
     constructor(cb) { this.inner = new RealObserver(cb); }
@@ -224,17 +316,39 @@ test('disabled DOM features do not observe doc.body or documentElement until ena
     constructor() { ioCreated.push(this); }
     observe() {}
     unobserve() {}
-    disconnect() {}
+    disconnect() { ioDisconnected.push(true); }
   };
-
+  const realSetTimeout = win.setTimeout.bind(win);
+  const realRaf = win.requestAnimationFrame?.bind(win);
   let on = false;
+  win.setTimeout = (...args) => {
+    if (!on) timersWhileDisabled++;
+    return realSetTimeout(...args);
+  };
+  if (realRaf) {
+    win.requestAnimationFrame = (...args) => {
+      if (!on) timersWhileDisabled++;
+      return realRaf(...args);
+    };
+  }
+
   const listeners = new Set();
-  const settings = { subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
-  const routeOf = (type) => ({ current: () => ({ type }), subscribe: () => () => {} });
-  const hider = { hide: () => false, show: () => {}, showAll: () => {}, isHidden: () => false };
+  const settings = { get: () => '', set: () => {}, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  const routeOf = (type, path = '/') => ({ current: () => ({ type, path, href: `https://www.facebook.com${path}` }), subscribe: () => () => {} });
+  const hider = { hide: () => false, show: () => {}, showAll: () => {}, isHidden: () => false, subscribe: () => () => {}, hiddenPosts: () => 0 };
   const storage = createMemoryStorage();
+  const net = { transformResponses: () => {} };
+  const postListeners = new Set();
+  const posts = {
+    on: (_type, fn) => {
+      postListeners.add(fn);
+      return () => postListeners.delete(fn);
+    },
+    current: () => [],
+  };
   const enabled = () => on;
 
+  // Original 5 + 11 Batch 5B-1 features:
   hideCounts.setup({ doc: win.document, settings, enabled, option: () => false });
   hideFollowButtons.setup({ doc: win.document, settings, enabled, option: () => false });
   plainerPages.setup({ doc: win.document, router: routeOf('home'), settings, enabled, option: () => false });
@@ -253,18 +367,70 @@ test('disabled DOM features do not observe doc.body or documentElement until ena
   const comments = watchCommentChecks({ doc: win.document, enabled, check: () => false });
   comments.recheckAll();
 
-  assert.equal(observed.length, 0, 'zero MutationObservers attached while all 16 features are off');
-  assert.equal(ioCreated.length, 0, 'zero IntersectionObservers created while expandLongPosts is off');
+  // Additional Batch 5B-2 observers + default-off watchPostChecks features:
+  forceDarkMode.setup({ doc: win.document, settings, enabled });
+  copyCleanLink.setup({ doc: win.document, win, settings, enabled });
+  downloadMenu.setup({ doc: win.document, win, settings, enabled });
+  hidePostsByWords.setup({ doc: win.document, router: routeOf('home'), posts, hider, settings, enabled, option: () => '' });
+  hideRepeatPosts.setup({ router: routeOf('home'), posts, hider, settings, enabled });
+  hideOldPosts.setup({ net, router: routeOf('home'), posts, hider, settings, enabled, option: () => '3' });
+  highlightPosts.setup({ doc: win.document, router: routeOf('home'), posts, settings, enabled, option: (k) => (k === 'words' ? 'promo' : '') });
+  postDates.setup({ doc: win.document, net, posts, settings, enabled });
+  hideSeenPosts.setup({ win, router: routeOf('home'), posts, hider, storage, settings, enabled, option: () => '7' });
+  hideFriendRequestsColumn.setup({ doc: win.document, router: routeOf('home'), settings, enabled });
+  const seen = watchSeen({ posts, win, active: enabled, onSeen: () => {} });
+  shareSheet.setup({ doc: win.document, settings, enabled });
+  hideNotificationKinds.setup({ doc: win.document, settings, enabled, option: () => '' });
+  loadAhead.setup({ win, doc: win.document, router: routeOf('home'), settings, enabled, option: () => '25' });
+  const listingCards = watchListingCards({ doc: win.document, route: () => ({ type: 'marketplace', path: '/marketplace/' }), active: enabled, reasonOf: () => null });
+  const adCards = watchAdCards({ doc: win.document, route: () => ({ type: 'marketplace', path: '/marketplace/' }), active: enabled });
+  const pymk = watchPymk({ doc: win.document, route: () => ({ type: 'friends', path: '/friends/', href: 'https://www.facebook.com/friends/' }), active: enabled });
+  const colAds = watchColumnAds({ doc: win.document, enabled });
+  const colBoxes = watchColumnBoxes({ doc: win.document, enabled, find: () => [], mark: 'data-hfw-test-col' });
+  sellerProfileLink.setup({ doc: win.document, router: routeOf('marketplace', '/marketplace/item/123456/'), settings, enabled });
+  showLoadProgress.setup({ win, doc: win.document, router: routeOf('home'), hider, settings, enabled });
+  menuEntry.setup({ doc: win.document, settings, enabled });
+
+  assert.equal(observed.length, 0, 'zero MutationObservers attached while all features are off');
+  assert.equal(ioCreated.length, 0, 'zero IntersectionObservers created while expandLongPosts and seen-watch are off');
+  assert.equal(postListeners.size, 0, 'zero eager posts.on subscriptions while features are off');
+  assert.equal(timersWhileDisabled, 0, 'zero timers or frames scheduled while all features are off');
 
   on = true;
   for (const fn of listeners) fn();
   comments.recheckAll();
-  assert.equal(observed.length, 16, 'all 16 MutationObservers attach once enabled');
+  seen.update();
+  listingCards.check();
+  adCards.check();
+  pymk.check();
+  colAds.check();
+  colBoxes.check();
+  // 16 from Batch 5B-1 + 14 from Batch 5B-2 (3 post-menu rows share 1 per-doc observer; 2 listing-cards; 3 column incl. hideFriendRequestsColumn) = 30 MutationObservers.
+  assert.equal(observed.length, 30, 'all 30 MutationObservers attach once enabled (including 1 shared post-menu observer for all 3 rows)');
+  assert.equal(ioCreated.length, 3, 'expandLongPosts, hideSeenPosts, and watchSeen create 3 IntersectionObservers once active');
+  assert.ok(postListeners.size > 0, 'posts.on subscribers attach once enabled');
+  assert.equal(win.document.querySelector('[role="listitem"]').hasAttribute(KIND_MARK), true, 'hideNotificationKinds marks row on enable');
 
   on = false;
   for (const fn of listeners) fn();
   comments.recheckAll();
-  assert.equal(disconnected.length, 16, 'all 16 MutationObservers disconnect when turned back off');
+  seen.update();
+  listingCards.check();
+  adCards.check();
+  pymk.check();
+  colAds.check();
+  colBoxes.check();
+  assert.equal(disconnected.length, 30, 'all 30 MutationObservers disconnect when turned back off');
+  assert.equal(ioDisconnected.length, 3, 'all 3 IntersectionObservers disconnect when turned off');
+  assert.equal(postListeners.size, 0, 'all posts.on subscribers detach when turned off');
+  assert.equal(win.document.querySelector('[role="listitem"]').hasAttribute(KIND_MARK), false, 'hideNotificationKinds clears mark on disable');
+
+  // Re-enabling hideNotificationKinds must re-mark previously seen rows (no stale done cache).
+  on = true;
+  for (const fn of listeners) fn();
+  assert.equal(win.document.querySelector('[role="listitem"]').hasAttribute(KIND_MARK), true, 'hideNotificationKinds re-marks row after toggle off -> on');
+  on = false;
+  for (const fn of listeners) fn();
 });
 
 test('account-keys and storage-schema stay in sync with settings and bridge re-exports', () => {

@@ -744,6 +744,7 @@ export default {
       });
       whenBodyReady(() => row.apply(), doc);
       settings.subscribe(() => row.apply());
+      router?.subscribe?.(() => row.apply());
       diagnostics?.add('People hidden from post menus', () => `Offered in ${row.added()} ${row.added() === 1 ? 'menu' : 'menus'}, added ${used}`);
     }
     if (!posts || !hider) return;
@@ -760,11 +761,11 @@ export default {
     // A check runs again on a post that's already hidden (the list changed back, or drawn data
     // came in), and hide() says yes again, so each post is counted once for each thing it matched.
     const counted = new WeakMap();
-    posts.on('post/remove', ({ element }) => counted.delete(element));
 
     const watcher = watchPostChecks({
       posts,
       enabled,
+      onRemove: ({ element }) => counted.delete(element),
       check(element) {
         if (!filtersOn(route())) return true;
         const filter = current();
@@ -824,7 +825,7 @@ export default {
 
     recheck = () => {
       hider.showAll('Filter');
-      if (enabled()) watcher.recheckAll();
+      watcher.recheckAll();
       comments?.recheckAll();
     };
     comments?.recheckAll();

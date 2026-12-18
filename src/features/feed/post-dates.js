@@ -209,18 +209,22 @@ export default {
       return done;
     };
     if (posts) {
-      const watcher = watchPostChecks({ posts, enabled, check });
       // Facebook can put another story in a post it already drew, so a changed post is looked
       // at again even once its date is up.
-      posts.on('post/update', ({ element }) => {
-        if (enabled()) check(element);
+      const watcher = watchPostChecks({
+        posts,
+        enabled,
+        check,
+        onUpdate: ({ element }) => {
+          if (enabled()) check(element);
+        },
       });
       let on = enabled();
       settings?.subscribe(() => {
         if (enabled() === on) return;
         on = enabled();
-        if (on) watcher.recheckAll();
-        else for (const row of doc.querySelectorAll(`[${DATE_MARK}]`)) clearDate(row);
+        watcher.recheckAll();
+        if (!on) for (const row of doc.querySelectorAll(`[${DATE_MARK}]`)) clearDate(row);
       });
     }
     diagnostics?.add('Post dates shown', () => String(shown));

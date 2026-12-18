@@ -102,6 +102,8 @@ export default {
         column?.check();
       } else {
         labelCache.stop();
+        watcher.recheckAll();
+        column?.check();
         hider.showAll('Sponsored');
       }
     });

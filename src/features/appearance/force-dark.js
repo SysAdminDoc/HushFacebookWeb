@@ -18,7 +18,7 @@
 // above it is one Facebook made dark itself, and turns dark when there's none below <html> or the
 // nearest is a layer the script darkened.
 
-import { whenRootReady } from '../../core/env.js';
+import { followActive, whenRootReady } from '../../core/env.js';
 
 export const LIGHT = '__fb-light-mode';
 export const DARK = '__fb-dark-mode';
@@ -189,6 +189,7 @@ export function createDarkKeeper({ doc, enabled, log, now = () => Date.now(), is
   }
 
   function start() {
+    if (observer || !doc.documentElement) return;
     const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
     observer = new Observer((records) => apply(records));
     // New layers come in as nodes, and a layer can get its class back later.
@@ -202,6 +203,7 @@ export function createDarkKeeper({ doc, enabled, log, now = () => Date.now(), is
     state: () => ({ swapped, gaveUp, layers: layerCount }),
     stop: () => {
       observer?.disconnect();
+      observer = null;
       unwatch?.();
       unwatch = null;
     },
@@ -218,7 +220,17 @@ export default {
 
   setup({ doc, settings, enabled, log }) {
     const keeper = createDarkKeeper({ doc, enabled, log });
-    keeper.start();
-    settings?.subscribe(() => keeper.apply());
+    followActive({
+      doc,
+      root: true,
+      active: enabled,
+      start: () => keeper.start(),
+      stop: () => {
+        keeper.apply();
+        keeper.stop();
+      },
+      update: () => keeper.apply(),
+      settings,
+    });
   },
 };

@@ -163,8 +163,11 @@ export default {
           if (store.add(keys?.length ? keys : pageKeys(post.element))) changed();
         },
       });
-      // After seen-watch's own pagehide listener, so the posts it counts get written.
-      win.addEventListener?.('pagehide', () => store.flush());
+      // Flush seenWatch first so posts seen before pagehide are written even when seenWatch attached lazily.
+      win.addEventListener?.('pagehide', () => {
+        seenWatch?.flush();
+        store.flush();
+      });
     }
 
     if (posts && hider) {
@@ -203,6 +206,7 @@ export default {
       flag.set(showing);
       if (showing) {
         hider?.showAll('Seen');
+        watcher?.recheckAll();
       } else {
         refresh();
         watcher?.recheckAll();
@@ -228,7 +232,7 @@ export default {
       last = next;
       refresh(until);
       hider?.showAll('Seen');
-      if (hiding()) watcher?.recheckAll();
+      watcher?.recheckAll();
     });
     if (storage?.whenReady) {
       store.whenReady(() => {
@@ -241,7 +245,7 @@ export default {
     store.onDrop(() => {
       refresh(until);
       hider?.showAll('Seen');
-      if (hiding()) watcher?.recheckAll();
+      watcher?.recheckAll();
       changed();
     });
   },

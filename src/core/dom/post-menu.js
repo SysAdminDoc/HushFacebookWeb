@@ -112,15 +112,53 @@ export function closeMenu(doc, menu) {
   menu.dispatchEvent(new Keyboard('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
 }
 
+// One shared aria-expanded observer per document across all active post-menu row features.
+// Created when the first enabled row attaches, and disconnected as soon as none remain.
+const openerHubs = new WeakMap();
+
+function joinOpenerHub(doc, Observer, listener) {
+  if (!doc.body) return false;
+  let hub = openerHubs.get(doc);
+  if (!hub) {
+    const listeners = new Set();
+    const observer = new Observer((records) => {
+      for (const { target } of records) if (target.matches?.(OPENER)) latest.set(doc, target);
+      const opened = records.some((record) => record.target.matches?.(OPENER) && record.target.closest(POST));
+      if (!opened) return;
+      for (const fn of [...listeners]) fn();
+    });
+    observer.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
+    hub = { observer, listeners };
+    openerHubs.set(doc, hub);
+  }
+  hub.listeners.add(listener);
+  return true;
+}
+
+function leaveOpenerHub(doc, listener) {
+  const hub = openerHubs.get(doc);
+  if (!hub) return;
+  hub.listeners.delete(listener);
+  if (!hub.listeners.size) {
+    hub.observer.disconnect();
+    openerHubs.delete(doc);
+  }
+}
+
 // One feature's row. pick() says which post the open menu is for, as { post, ... }, or null for
 // no row. label(picked) is the row's words, already translated, and run(picked) is the click, after
 // the menu has closed. A top row goes above every other row, Hush's too; the rest go right above
 // Facebook's first row. failed(error) logs a row that couldn't be drawn, in the feature's words.
-export function createPostMenuRow({ doc, mark, enabled, pick, label, icon, run, top = false, failed, setTimer = (fn, ms) => (doc.defaultView ?? globalThis).setTimeout(fn, ms) }) {
+export function createPostMenuRow({
+  doc, mark, enabled, pick, label, icon, run, top = false, failed,
+  setTimer = (fn, ms) => (doc.defaultView ?? globalThis).setTimeout(fn, ms),
+  clearTimer = (id) => (doc.defaultView ?? globalThis).clearTimeout(id),
+}) {
   let shown = null; // { row, post, text }: the row in the open menu, the post it's for and its words
   let added = 0;
-  let opener = null;
+  let joined = false;
   let watched = null;
+  const retryTimers = new Set();
   const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
 
   function remove() {
@@ -200,23 +238,48 @@ export function createPostMenuRow({ doc, mark, enabled, pick, label, icon, run, 
     watched = { menu, observer };
   }
 
+  const onOpened = () => {
+    if (!enabled()) return;
+    for (const wait of RETRIES_MS) {
+      let id = null;
+      id = setTimer(() => {
+        retryTimers.delete(id);
+        sync();
+      }, wait);
+      retryTimers.add(id);
+    }
+  };
+
+  function clearRetries() {
+    for (const id of retryTimers) clearTimer(id);
+    retryTimers.clear();
+  }
+
   // A post's three-dot button saying it's expanded is the moment its menu opens.
   function start() {
-    if (opener || !doc.body) return;
-    opener = new Observer((records) => {
-      for (const { target } of records) if (target.matches?.(OPENER)) latest.set(doc, target);
-      if (!enabled()) return;
-      const opened = records.some((record) => record.target.matches?.(OPENER) && record.target.closest(POST));
-      if (opened) for (const wait of RETRIES_MS) setTimer(sync, wait);
-    });
-    opener.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
+    if (joined) return;
+    if (joinOpenerHub(doc, Observer, onOpened)) joined = true;
+  }
+
+  function stop() {
+    if (joined) {
+      leaveOpenerHub(doc, onOpened);
+      joined = false;
+    }
+    clearRetries();
+    remove();
   }
 
   return {
     apply() {
+      if (!enabled()) {
+        stop();
+        return;
+      }
       start();
       sync();
     },
+    stop,
     sync,
     added: () => added,
   };

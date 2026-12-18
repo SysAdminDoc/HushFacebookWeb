@@ -245,6 +245,7 @@ test('the page hides a drawn post that is too old by its place, and shows it aga
 
   on = true;
   route = { ...HOME, href: 'https://www.facebook.com/?filter=friends&sk=h_chr' };
+  page.recheck();
   add(homePost(1, 'Sam Example', 'filtered'));
   assert.equal(hidden.has('filtered'), false, "a Feeds filter numbers its posts from 1 too, and isn't the feed that loaded");
   assert.notEqual(feedOf(route), feedOf(HOME));

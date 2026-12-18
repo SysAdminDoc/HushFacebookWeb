@@ -22,6 +22,7 @@
 // say. A post Facebook is redrawing (after its own X) holds the same card, inside the post.
 
 import { SKIP, walk } from '../../core/json-walk.js';
+import { followActive } from '../../core/env.js';
 import { plural } from '../../core/i18n.js';
 import { NOTE_COLORS } from '../../core/dom/note-colors.js';
 import { FEED_PAGES, feedKind, inCardRow, loadingSign, shown } from '../../core/load-watchdog.js';
@@ -95,12 +96,11 @@ export default {
       if (card.getAttribute(NOTE) !== text) card.setAttribute(NOTE, text);
     }
 
-    let queued = false;
+    let timer = null;
     const schedule = () => {
-      if (queued) return;
-      queued = true;
-      win.setTimeout(() => {
-        queued = false;
+      if (timer !== null) return;
+      timer = win.setTimeout(() => {
+        timer = null;
         update();
       }, 200);
     };
@@ -123,18 +123,39 @@ export default {
         schedule();
       },
     });
-    hider?.subscribe(schedule);
+    hider?.subscribe(() => { if (live() || marked) schedule(); });
     router.subscribe(() => {
       emptied = new Set();
       unnamed = 0;
       base = hider?.hiddenPosts() ?? 0;
-      schedule();
     });
-    settings?.subscribe(schedule);
     const Observer = win.MutationObserver ?? globalThis.MutationObserver;
-    new Observer(() => {
-      if (live() || marked) schedule();
-    }).observe(doc, { childList: true, subtree: true });
+    let observer = null;
+    followActive({
+      doc,
+      root: true,
+      active: live,
+      start: () => {
+        if (observer) return;
+        observer = new Observer(() => {
+          if (live() || marked) schedule();
+        });
+        observer.observe(doc, { childList: true, subtree: true });
+        schedule();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        if (timer !== null) {
+          win.clearTimeout(timer);
+          timer = null;
+        }
+        update();
+      },
+      update: schedule,
+      settings,
+      router,
+    });
     diagnostics?.add('Posts hidden on this feed', () => (live() ? String(hidden()) : 'off'));
   },
 };

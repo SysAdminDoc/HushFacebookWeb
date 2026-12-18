@@ -785,7 +785,12 @@ function startLikeMain(win, storage, { account = null, clock = { now: 50 * DAY }
   const rows = () => Object.fromEntries(diagnostics.rows().map(({ label, value }) => [label, value]));
   // Facebook redrawing the same page, which is when activity looks at the account again.
   const navigate = () => heard.forEach((fn) => fn(router.current()));
-  return { settings, posts, rule: rules[0], io: FakeObserver.last, rows, errors, signedIn, navigate, clock };
+  // watchSeen creates its IntersectionObserver lazily once active, so forward to the current instance.
+  const io = {
+    show: (...args) => FakeObserver.last.show(...args),
+    get observed() { return FakeObserver.last.observed; },
+  };
+  return { settings, posts, rule: rules[0], io, rows, errors, signedIn, navigate, clock };
 }
 
 const SEEN = activityKeyFor(SEEN_KEY, null);

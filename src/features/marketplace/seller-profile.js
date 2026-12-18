@@ -15,7 +15,7 @@
 // children, so it finds what the server drew.
 
 import { normalizeText } from '../../core/dom/visible-text.js';
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { t } from '../../core/i18n.js';
 
 export const MARK = 'data-hfw-seller-profile';
@@ -153,9 +153,10 @@ export function addProfileLink(doc, { id, link }) {
 // keeps taking it away.
 export const MAX_ADDS = 20;
 
-export function createSellerLinks({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createSellerLinks({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   let added = 0;
   let timer = null;
+  let observer = null;
   let shown = false; // a View profile link is on the page
   let listing = '';
   let addsFor = new Map(); // seller id -> links added on this listing
@@ -164,7 +165,10 @@ export function createSellerLinks({ doc, enabled, setTimer = (fn, ms) => setTime
   const wanted = () => enabled() && isListing(href());
 
   function sync() {
-    timer = null;
+    if (timer !== null) {
+      clearTimer(timer);
+      timer = null;
+    }
     if (!wanted()) {
       for (const box of doc.querySelectorAll(`[${HOST_MARK}]`)) removeProfileLink(box);
       shown = false;
@@ -186,16 +190,30 @@ export function createSellerLinks({ doc, enabled, setTimer = (fn, ms) => setTime
   }
 
   const schedule = () => {
-    timer ??= setTimer(sync, DELAY);
+    timer ??= setTimer(() => {
+      timer = null;
+      sync();
+    }, DELAY);
   };
 
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
       // Off listings, page changes cost a look at the address and nothing more.
-      new Observer(() => {
+      observer = new Observer(() => {
         if (shown || wanted()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
+      sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
       sync();
     },
     sync,
@@ -215,9 +233,14 @@ export default {
   setup({ doc, router, settings, diagnostics, enabled }) {
     const links = createSellerLinks({ doc, enabled });
     diagnostics?.add('Seller profile links added', () => String(links.added()));
-    const begin = () => links.start();
-    whenBodyReady(begin, doc);
-    router?.subscribe(() => links.schedule());
-    settings?.subscribe(() => links.schedule());
+    followActive({
+      doc,
+      active: () => enabled() && (!router || isListing(doc.location?.href ?? '')),
+      start: () => links.start(),
+      stop: () => links.stop(),
+      update: () => links.schedule(),
+      settings,
+      router,
+    });
   },
 };

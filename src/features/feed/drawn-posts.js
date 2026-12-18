@@ -59,8 +59,8 @@ export function hideDrawnPosts({ posts, hider, router, settings, enabled, reason
   settings?.subscribe(() => {
     if (enabled() === on) return;
     on = enabled();
-    if (on) watcher.recheckAll();
-    else hider.showAll(reason);
+    watcher.recheckAll();
+    if (!on) hider.showAll(reason);
   });
 
   return (kept) => {

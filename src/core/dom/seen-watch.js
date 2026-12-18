@@ -35,7 +35,9 @@ export function watchSeen({ posts, win, active, onSeen, snapshot, minMs = SEEN_A
   const showing = new Set(); // elements showing enough right now, timed or not
   const records = new Map(); // element -> post record (its id can arrive late)
   const counts = () => active() && doc?.visibilityState !== 'hidden';
-  let counting = counts();
+  let counting = false;
+  let observer = null;
+  let stops = null;
 
   // ending: the time stopped counting just now, so what it had so far is all eligible.
   function leave(element, ending = false) {
@@ -52,28 +54,15 @@ export function watchSeen({ posts, win, active, onSeen, snapshot, minMs = SEEN_A
     since.set(element, { start: now(), taken: post && snapshot ? snapshot(post) : undefined });
   }
 
-  const observer = new Observer((entries) => {
-    for (const entry of entries) {
-      if (halfShown(entry, win.innerHeight)) {
-        showing.add(entry.target);
-        // Only posts showing where the feature works (Home, say) are timed.
-        if (!since.has(entry.target) && counts()) start(entry.target);
-      } else {
-        showing.delete(entry.target);
-        leave(entry.target);
-      }
-    }
-  }, { threshold: THRESHOLDS });
-
   function add(post) {
     records.set(post.element, post);
-    observer.observe(post.element);
+    observer?.observe(post.element);
   }
   function remove({ element }) {
     leave(element);
     showing.delete(element);
     records.delete(element);
-    observer.unobserve(element);
+    observer?.unobserve(element);
   }
 
   // Everything showing long enough counts when you leave the page.
@@ -81,8 +70,56 @@ export function watchSeen({ posts, win, active, onSeen, snapshot, minMs = SEEN_A
     for (const element of [...since.keys()]) leave(element, true);
   }
 
+  function attach() {
+    if (observer) return;
+    observer = new Observer((entries) => {
+      for (const entry of entries) {
+        if (halfShown(entry, win.innerHeight)) {
+          showing.add(entry.target);
+          // Only posts showing where the feature works (Home, say) are timed.
+          if (!since.has(entry.target) && counts()) start(entry.target);
+        } else {
+          showing.delete(entry.target);
+          leave(entry.target);
+        }
+      }
+    }, { threshold: THRESHOLDS });
+    // The tracker tells a late post/add listener about the posts already there.
+    stops = [
+      posts.on('post/add', add),
+      posts.on('post/remove', remove),
+      posts.on('reset', () => {
+        since.clear();
+        showing.clear();
+        records.clear();
+      }),
+    ];
+    win.addEventListener?.('pagehide', flush);
+    doc?.addEventListener?.('visibilitychange', update);
+  }
+
+  function detach() {
+    if (!observer) return;
+    flush();
+    for (const stop of stops ?? []) stop();
+    stops = null;
+    observer.disconnect();
+    observer = null;
+    win.removeEventListener?.('pagehide', flush);
+    doc?.removeEventListener?.('visibilitychange', update);
+    since.clear();
+    showing.clear();
+    records.clear();
+  }
+
   // The page, the switch or the tab's visibility may have changed.
   function update() {
+    if (!active()) {
+      counting = false;
+      detach();
+      return;
+    }
+    if (!observer) attach();
     const next = counts();
     if (next === counting) return;
     counting = next;
@@ -90,30 +127,17 @@ export function watchSeen({ posts, win, active, onSeen, snapshot, minMs = SEEN_A
     else for (const element of showing) if (!since.has(element)) start(element);
   }
 
-  // The tracker tells a late post/add listener about the posts already there.
-  const stops = [
-    posts.on('post/add', add),
-    posts.on('post/remove', remove),
-    posts.on('reset', () => {
-      since.clear();
-      showing.clear();
-      records.clear();
-    }),
-  ];
-  win.addEventListener?.('pagehide', flush);
-  doc?.addEventListener?.('visibilitychange', update);
+  if (active()) {
+    attach();
+    counting = counts();
+  }
 
   return {
     flush,
     update,
     stop() {
-      for (const stop of stops) stop();
-      observer.disconnect();
-      win.removeEventListener?.('pagehide', flush);
-      doc?.removeEventListener?.('visibilitychange', update);
-      since.clear();
-      showing.clear();
-      records.clear();
+      counting = false;
+      detach();
     },
   };
 }

@@ -20,6 +20,8 @@
 // page but Home, is left as it is. Switching it off takes effect from the next page Facebook
 // fetches, since each page gets a new observer.
 
+import { followActive } from '../../core/env.js';
+
 const SCREENS = ['10', '25', '50'];
 const DEFAULT_SCREENS = '25';
 const BOTTOM_ONLY = /^0(?:px)?\s+0(?:px)?\s+(\d+(?:\.\d+)?)px\s+0(?:px)?$/;
@@ -158,25 +160,43 @@ export default {
       widened++;
     });
     const starter = createStarter({ win, doc, live });
-    let queued = false;
+    let timer = null;
     const schedule = () => {
-      if (queued) return;
-      queued = true;
-      win.setTimeout(() => {
-        queued = false;
+      if (timer !== null || !live()) return;
+      timer = win.setTimeout(() => {
+        timer = null;
         starter.check();
       }, 100);
     };
     const Observer = win.MutationObserver ?? globalThis.MutationObserver;
-    new Observer(() => {
-      if (live()) schedule();
-    }).observe(doc, { childList: true, subtree: true });
-    router?.subscribe?.(() => {
-      starter.reset();
-      schedule();
+    let observer = null;
+    router?.subscribe?.(() => starter.reset());
+    followActive({
+      doc,
+      root: true,
+      active: live,
+      start: () => {
+        if (observer) return;
+        observer = new Observer(() => {
+          if (live()) schedule();
+        });
+        observer.observe(doc, { childList: true, subtree: true });
+        doc.addEventListener('visibilitychange', schedule);
+        schedule();
+      },
+      stop: () => {
+        observer?.disconnect();
+        observer = null;
+        doc.removeEventListener('visibilitychange', schedule);
+        if (timer !== null) {
+          win.clearTimeout(timer);
+          timer = null;
+        }
+      },
+      update: schedule,
+      settings,
+      router,
     });
-    settings?.subscribe?.(schedule);
-    doc.addEventListener('visibilitychange', schedule);
     diagnostics?.add('Home loading ahead', () => (enabled() ? `${widened} pages watched further ahead, started early ${starter.starts()} times` : 'off'));
   },
 };

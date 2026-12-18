@@ -7,7 +7,7 @@
 // for now, and their sprite icon can't help since its position moves between Facebook builds.
 // Copy link always stays. Works in content mode.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 export const MARK = 'data-hfw-share';
 const DELAY = 150;
@@ -164,15 +164,21 @@ export function shareSheetCss(get) {
 
 // The page's next frame, before it paints. A tab in the background draws no frames, and the
 // settle pass covers it there.
-const frameOf = (doc, setTimer) => (fn) => {
+const frameOf = (doc, setTimer, clearTimer) => (fn) => {
   const view = doc.defaultView;
-  if (typeof view?.requestAnimationFrame === 'function') view.requestAnimationFrame(fn);
-  else setTimer(fn, 0);
+  if (typeof view?.requestAnimationFrame === 'function') {
+    const id = view.requestAnimationFrame(fn);
+    return () => view.cancelAnimationFrame?.(id);
+  }
+  const id = setTimer(fn, 0);
+  return () => clearTimer(id);
 };
 
-export function createShareSheetMarker({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = clearTimeout, nextFrame = frameOf(doc, setTimer) }) {
+export function createShareSheetMarker({ doc, enabled, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = clearTimeout, nextFrame = frameOf(doc, setTimer, clearTimer) }) {
   let timer = null;
   let framed = false;
+  let cancelFrame = null;
+  let generation = 0;
   let marked = 0;
   let discovery = null;
   let stopped = false;
@@ -213,25 +219,40 @@ export function createShareSheetMarker({ doc, enabled, setTimer = (fn, ms) => se
     if (stopped) return;
     if (!framed) {
       framed = true;
-      nextFrame(() => {
+      const gen = generation;
+      const cancel = nextFrame(() => {
+        if (stopped || gen !== generation) return;
         framed = false;
+        cancelFrame = null;
         run();
       });
+      cancelFrame = typeof cancel === 'function' ? cancel : null;
     }
     schedule();
   };
   const isDialog = (node) => node.nodeType === 1 && (node.matches('[role="dialog"]') || node.querySelector('[role="dialog"]'));
+  const onPageHide = (event) => { if (!event.persisted) stop(); };
   const stop = () => {
+    generation++;
     stopped = true;
+    framed = false;
+    cancelFrame?.();
+    cancelFrame = null;
     if (timer !== null) clearTimer(timer);
     timer = null;
     discovery?.disconnect();
+    discovery = null;
+    doc.defaultView?.removeEventListener('pagehide', onPageHide);
     for (const observer of dialogs.values()) observer.disconnect();
     dialogs.clear();
+    if (!enabled()) {
+      for (const item of doc.querySelectorAll(`[${MARK}]`)) item.removeAttribute(MARK);
+    }
   };
   return {
     start() {
-      if (discovery || stopped) return;
+      if (discovery || !doc.body) return;
+      stopped = false;
       discovery = new Observer((records) => {
         if (!enabled()) return;
         // Only discovery runs across the body. Text and target attributes are watched inside
@@ -241,7 +262,7 @@ export function createShareSheetMarker({ doc, enabled, setTimer = (fn, ms) => se
           : [...record.addedNodes, ...record.removedNodes].some(isDialog))) soon();
       });
       discovery.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });
-      doc.defaultView?.addEventListener('pagehide', (event) => { if (!event.persisted) stop(); });
+      doc.defaultView?.addEventListener('pagehide', onPageHide);
       sync();
     },
     sync,
@@ -263,9 +284,14 @@ export default {
 
   setup({ doc, settings, diagnostics, enabled }) {
     const marker = createShareSheetMarker({ doc, enabled });
-    const begin = () => marker.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => marker.schedule());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => marker.start(),
+      stop: () => marker.stop(),
+      update: () => marker.schedule(),
+      settings,
+    });
     diagnostics?.add('Share menu targets found', () => String(marker.marked()));
   },
 };

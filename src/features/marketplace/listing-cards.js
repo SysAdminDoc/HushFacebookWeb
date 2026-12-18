@@ -76,15 +76,65 @@ const marketplacePage = (route) => route?.type === 'marketplace';
 // says there may be something to hide. onHidden(id, reason, card) runs each time a card gets
 // its mark, or keeps it for another id.
 function watchCards({ doc, route, page, active, mark, cardsOf, onHidden }) {
-  let queued = false;
+  let frameId = null;
+  let observer = null;
+  let waitingRoot = false;
+  let stopped = false;
   // The id each marked card was hidden for: a reused card can show another listing that's
   // hidden for the same reason.
   const ids = new WeakMap();
+  const view = doc.defaultView;
+  const requestFrame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+  const cancelFrame = view?.cancelAnimationFrame ? (id) => view.cancelAnimationFrame(id) : (id) => clearTimeout(id);
+  const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
+
+  const cancelPending = () => {
+    if (frameId !== null) {
+      cancelFrame(frameId);
+      frameId = null;
+    }
+  };
+
+  const attachObserver = () => {
+    if (stopped || observer || !doc.documentElement) return;
+    observer = new Observer(() => {
+      if (frameId !== null || !page(route()) || !active()) return;
+      frameId = requestFrame(check);
+    });
+    // A card Facebook reuses for another listing keeps its element and gets a new link.
+    observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+  };
+
+  const syncObserver = (want) => {
+    if (!want || stopped) {
+      observer?.disconnect();
+      observer = null;
+      cancelPending();
+      return;
+    }
+    if (observer) return;
+    if (doc.documentElement) {
+      attachObserver();
+    } else if (!waitingRoot) {
+      waitingRoot = true;
+      whenRootReady(() => {
+        waitingRoot = false;
+        if (!stopped && !observer && page(route()) && active()) {
+          attachObserver();
+          check();
+        }
+      }, doc);
+    }
+  };
+
   const check = () => {
-    queued = false;
-    if (!page(route())) return;
+    cancelPending();
+    const onPage = page(route());
+    const live = onPage && active();
+    syncObserver(live);
+    if (!onPage) return;
     const wanted = new Set();
-    if (active()) {
+    if (live) {
       for (const [card, id, reason] of cardsOf()) {
         if (!card || wanted.has(card)) continue;
         wanted.add(card);
@@ -98,22 +148,24 @@ function watchCards({ doc, route, page, active, mark, cardsOf, onHidden }) {
       if (!wanted.has(marked)) marked.removeAttribute(mark);
     }
   };
-  const view = doc.defaultView;
-  const frame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
-  const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
-  const observer = new Observer(() => {
-    if (queued || !active() || !page(route())) return;
-    queued = true;
-    frame(check);
-  });
-  whenRootReady(() => {
-    // A card Facebook reuses for another listing keeps its element and gets a new link.
-    observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
-    check();
-  }, doc);
+
+  if (page(route()) && active()) {
+    if (doc.documentElement) {
+      attachObserver();
+      check();
+    } else {
+      syncObserver(true);
+    }
+  }
+
   return {
     check,
-    stop: () => observer.disconnect(),
+    stop: () => {
+      stopped = true;
+      observer?.disconnect();
+      observer = null;
+      cancelPending();
+    },
   };
 }
 

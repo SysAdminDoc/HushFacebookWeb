@@ -179,7 +179,7 @@ export function hideOldDrawn({ posts, hider, router, enabled, cutoff, name, onHi
     // Switched off or given another age: the posts come back, and the ones still too old go again.
     recheck() {
       hider.showAll(REASON);
-      if (enabled()) watcher.recheckAll();
+      watcher.recheckAll();
     },
   };
 }

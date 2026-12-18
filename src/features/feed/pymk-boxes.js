@@ -146,12 +146,61 @@ export function pymkBoxes(doc, path = '') {
 // visited that has a block, however often the block shrinks or is drawn again.
 export function watchPymk({ doc, route, active, onHidden }) {
   const onPage = () => PAGES.includes(route()?.type);
-  let queued = false;
+  let frameId = null;
+  let observer = null;
+  let waitingRoot = false;
+  let stopped = false;
   let counted = null;
+  const view = doc.defaultView;
+  // Before the browser paints the change, once however many changes came in.
+  const requestFrame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
+  const cancelFrame = view?.cancelAnimationFrame ? (id) => view.cancelAnimationFrame(id) : (id) => clearTimeout(id);
+  const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
+
+  const cancelPending = () => {
+    if (frameId !== null) {
+      cancelFrame(frameId);
+      frameId = null;
+    }
+  };
+
+  const attachObserver = () => {
+    if (stopped || observer || !doc.documentElement) return;
+    observer = new Observer(() => {
+      if (frameId !== null || !active() || !onPage()) return;
+      frameId = requestFrame(check);
+    });
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
+  };
+
+  const syncObserver = (want) => {
+    if (!want || stopped) {
+      observer?.disconnect();
+      observer = null;
+      cancelPending();
+      return;
+    }
+    if (observer) return;
+    if (doc.documentElement) {
+      attachObserver();
+    } else if (!waitingRoot) {
+      waitingRoot = true;
+      whenRootReady(() => {
+        waitingRoot = false;
+        if (!stopped && !observer && active() && onPage()) {
+          attachObserver();
+          check();
+        }
+      }, doc);
+    }
+  };
+
   const check = () => {
-    queued = false;
+    cancelPending();
     const current = route();
-    if (!active() || !PAGES.includes(current?.type)) {
+    const live = active() && PAGES.includes(current?.type);
+    syncObserver(live);
+    if (!live) {
       counted = null;
       return;
     }
@@ -169,21 +218,23 @@ export function watchPymk({ doc, route, active, onHidden }) {
       onHidden?.();
     }
   };
-  const view = doc.defaultView;
-  // Before the browser paints the change, once however many changes came in.
-  const frame = view?.requestAnimationFrame ? (fn) => view.requestAnimationFrame(fn) : (fn) => setTimeout(fn, 16);
-  const Observer = view?.MutationObserver ?? globalThis.MutationObserver;
-  const observer = new Observer(() => {
-    if (queued || !active() || !onPage()) return;
-    queued = true;
-    frame(check);
-  });
-  whenRootReady(() => {
-    observer.observe(doc.documentElement, { childList: true, subtree: true });
-    check();
-  }, doc);
+
+  if (active() && onPage()) {
+    if (doc.documentElement) {
+      attachObserver();
+      check();
+    } else {
+      syncObserver(true);
+    }
+  }
+
   return {
     check,
-    stop: () => observer.disconnect(),
+    stop: () => {
+      stopped = true;
+      observer?.disconnect();
+      observer = null;
+      cancelPending();
+    },
   };
 }

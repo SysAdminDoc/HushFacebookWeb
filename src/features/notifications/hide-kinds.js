@@ -10,7 +10,7 @@
 // The test account had no birthday or memory notifications, so those two groups go by the words
 // Facebook's kind names use for them (birthday, and memories or On This Day).
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 
 const LINKS = 'a[href*="notif_t="]';
 export const KIND_MARK = 'data-hfw-notif-kind';
@@ -92,16 +92,21 @@ export function hideKindsCss(get) {
   return rules.join('\n');
 }
 
-export function createKindMarker({ doc, enabled, custom, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+export function createKindMarker({ doc, enabled, custom, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   const done = new WeakMap(); // link -> the address and list it was marked for
   const seen = new Set();
   let timer = null;
+  let observer = null;
   let version = 0;
 
   function sync() {
-    timer = null;
+    if (timer !== null) {
+      clearTimer(timer);
+      timer = null;
+    }
     if (!enabled()) {
       for (const row of doc.querySelectorAll(`[${KIND_MARK}]`)) row.removeAttribute(KIND_MARK);
+      version++;
       return;
     }
     const list = custom();
@@ -120,15 +125,29 @@ export function createKindMarker({ doc, enabled, custom, setTimer = (fn, ms) => 
   }
 
   const schedule = () => {
-    timer ??= setTimer(sync, DELAY);
+    timer ??= setTimer(() => {
+      timer = null;
+      sync();
+    }, DELAY);
   };
 
   return {
     start() {
+      if (observer || !doc.body) return;
       const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-      new Observer(() => {
+      observer = new Observer(() => {
         if (enabled()) schedule();
-      }).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+      });
+      observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+      sync();
+    },
+    stop() {
+      observer?.disconnect();
+      observer = null;
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
       sync();
     },
     // Settings changed: every row is looked at again, since a hand-listed kind may have changed.
@@ -157,9 +176,14 @@ export default {
 
   setup({ doc, enabled, option, settings, diagnostics }) {
     const marker = createKindMarker({ doc, enabled, custom: () => parseKinds(option('custom')) });
-    const begin = () => marker.start();
-    whenBodyReady(begin, doc);
-    settings?.subscribe(() => marker.refresh());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => marker.start(),
+      stop: () => marker.stop(),
+      update: () => marker.refresh(),
+      settings,
+    });
     diagnostics?.add('Notification kinds seen', () => marker.seen().join(', ') || 'None yet');
   },
 };

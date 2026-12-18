@@ -219,8 +219,8 @@ export default {
     settings.subscribe(() => {
       if (enabled() === on) return;
       on = enabled();
-      if (on) watcher.recheckAll();
-      else hider.showAll('Suggested');
+      watcher.recheckAll();
+      if (!on) hider.showAll('Suggested');
     });
   },
 };

@@ -4,9 +4,10 @@
 
 const RETRIES = [300, 1200, 3000];
 
-export function watchPostChecks({ posts, enabled, check, retries = RETRIES, schedule = setTimeout, cancel = clearTimeout }) {
+export function watchPostChecks({ posts, enabled, check, onRemove, onUpdate, retries = RETRIES, schedule = setTimeout, cancel = clearTimeout }) {
   const timers = new Map();
   const done = new WeakSet();
+  let stops = null;
 
   function forget(element) {
     for (const timer of timers.get(element) ?? []) cancel(timer);
@@ -33,20 +34,52 @@ export function watchPostChecks({ posts, enabled, check, retries = RETRIES, sche
     }, delay)));
   }
 
-  const stops = [
-    posts.on('post/add', track),
-    posts.on('post/update', ({ element }) => run(element)),
-    posts.on('post/remove', ({ element }) => forget(element)),
-  ];
+  function attach() {
+    if (stops) return new Set();
+    let replayed = new Set();
+    stops = [
+      posts.on('post/add', (post) => {
+        replayed?.add(post.element);
+        track(post);
+      }),
+      posts.on('post/update', (post) => {
+        run(post.element);
+        onUpdate?.(post);
+      }),
+      posts.on('post/remove', (post) => {
+        forget(post.element);
+        onRemove?.(post);
+      }),
+    ];
+    const seen = replayed;
+    replayed = null;
+    return seen;
+  }
+
+  function detach() {
+    if (stops) {
+      for (const stop of stops) stop();
+      stops = null;
+    }
+    for (const element of [...timers.keys()]) forget(element);
+  }
+
+  if (enabled()) attach();
 
   return {
-    // A fresh look at every post, after the switch comes back on.
+    // A fresh look at every post after the switch comes back on, or detach when turned off.
     recheckAll() {
-      for (const post of posts.current()) track(post);
+      if (!enabled()) {
+        detach();
+        return;
+      }
+      const replayed = !stops ? attach() : null;
+      for (const post of posts.current()) {
+        if (!replayed?.has(post.element)) track(post);
+      }
     },
     stop() {
-      for (const stop of stops) stop();
-      for (const element of [...timers.keys()]) forget(element);
+      detach();
     },
   };
 }

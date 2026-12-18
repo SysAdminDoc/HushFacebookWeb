@@ -103,8 +103,8 @@ export default {
       settings?.subscribe(() => {
         if (enabled() === on) return;
         on = enabled();
-        if (on) watcher.recheckAll();
-        else hider.showAll(REASON);
+        watcher.recheckAll();
+        if (!on) hider.showAll(REASON);
       });
     }
     // Counts only, so Copy report can carry them.

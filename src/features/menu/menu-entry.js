@@ -12,7 +12,7 @@
 // Facebook's own in light and dark mode. A copy carries none of Facebook's click handling, so
 // clicking it can only open the settings.
 
-import { whenBodyReady } from '../../core/env.js';
+import { followActive } from '../../core/env.js';
 import { SLIDERS_ICON } from '../../ui/icons.js';
 
 export const ROW_MARK = 'data-hfw-menu-entry';
@@ -105,11 +105,12 @@ export function closeMenu(doc, row) {
 }
 
 // onFail: called once when the row can't be made, so the gear button comes back.
-export function createMenuEntry({ doc, enabled, openSettings, log, onFail, setTimer = setTimeout }) {
+export function createMenuEntry({ doc, enabled, openSettings, log, onFail, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let added = 0;
   let failed = false;
   let opener = null;
   let watched = null;
+  const retryTimers = new Set();
   const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
 
   const open = (row) => {
@@ -163,16 +164,38 @@ export function createMenuEntry({ doc, enabled, openSettings, log, onFail, setTi
     opener = new Observer((records) => {
       if (!enabled()) return;
       const opened = records.some((record) => record.target.getAttribute?.('aria-expanded') === 'true' && record.target.closest?.('[role="banner"]'));
-      if (opened) for (const wait of RETRIES_MS) setTimer(sync, wait);
+      if (opened) {
+        for (const wait of RETRIES_MS) {
+          let id = null;
+          id = setTimer(() => {
+            retryTimers.delete(id);
+            sync();
+          }, wait);
+          retryTimers.add(id);
+        }
+      }
     });
     opener.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
   }
 
+  function stop() {
+    opener?.disconnect();
+    opener = null;
+    for (const id of retryTimers) clearTimer(id);
+    retryTimers.clear();
+    remove();
+  }
+
   return {
     apply() {
+      if (!enabled()) {
+        stop();
+        return;
+      }
       start();
       sync();
     },
+    stop,
     sync,
     state: () => ({ added, failed }),
   };
@@ -192,8 +215,14 @@ export default {
   setup({ doc, settings, enabled, log, diagnostics, openSettings, markUnavailable }) {
     if (!doc) return;
     const entry = createMenuEntry({ doc, enabled, openSettings: () => openSettings?.(), log, onFail: () => markUnavailable?.() });
-    whenBodyReady(() => entry.apply(), doc);
-    settings?.subscribe(() => entry.apply());
+    followActive({
+      doc,
+      active: enabled,
+      start: () => entry.apply(),
+      stop: () => entry.stop(),
+      update: () => entry.sync(),
+      settings,
+    });
     diagnostics?.add('Account menu row', () => {
       if (!enabled()) return 'off';
       const { added, failed } = entry.state();

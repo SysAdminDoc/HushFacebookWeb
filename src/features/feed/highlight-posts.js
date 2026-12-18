@@ -104,11 +104,11 @@ export default {
     let highlighted = 0;
 
     if (!posts) return;
-    posts.on('post/remove', ({ element }) => markHighlight(element, false));
 
     const watcher = watchPostChecks({
       posts,
       enabled: () => enabled() && active(current()),
+      onRemove: ({ element }) => markHighlight(element, false),
       check(element) {
         if (!highlightRoute(route())) {
           markHighlight(element, false);
@@ -136,7 +136,7 @@ export default {
       if (next === last) return;
       last = next;
       clearHighlights(doc);
-      if (enabled() && active(current())) watcher.recheckAll();
+      watcher.recheckAll();
     });
     router?.subscribe?.(() => {
       if (enabled() && active(current())) watcher.recheckAll();

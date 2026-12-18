@@ -229,8 +229,44 @@ export const watchColumnAds = ({ doc, enabled, onAd }) => watchColumnBoxes({ doc
 // drawn in the same block is new, and so is one drawn after a check found none.
 export function watchColumnBoxes({ doc, enabled, find, mark, onBox }) {
   let last = [];
+  let observer = null;
+  let waitingRoot = false;
+  let stopped = false;
+  const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
+
+  const attachObserver = () => {
+    if (stopped || observer || !doc.documentElement) return;
+    observer = new Observer((records) => {
+      if (enabled() && touchesColumn(records)) check();
+    });
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
+  };
+
+  const syncObserver = (want) => {
+    if (!want || stopped) {
+      observer?.disconnect();
+      observer = null;
+      return;
+    }
+    if (observer) return;
+    if (doc.documentElement) {
+      attachObserver();
+    } else if (!waitingRoot) {
+      waitingRoot = true;
+      whenRootReady(() => {
+        waitingRoot = false;
+        if (!stopped && !observer && enabled()) {
+          attachObserver();
+          check();
+        }
+      }, doc);
+    }
+  };
+
   const check = () => {
-    if (!enabled()) return;
+    const live = enabled();
+    syncObserver(live);
+    if (!live) return;
     const boxes = find(doc);
     // React can reuse a marked block for something else when it draws the column again.
     for (const marked of doc.querySelectorAll(`[${mark}]`)) {
@@ -246,16 +282,22 @@ export function watchColumnBoxes({ doc, enabled, find, mark, onBox }) {
     }
     last = boxes;
   };
-  const Observer = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
-  const observer = new Observer((records) => {
-    if (enabled() && touchesColumn(records)) check();
-  });
-  whenRootReady(() => {
-    observer.observe(doc.documentElement, { childList: true, subtree: true });
-    check();
-  }, doc);
+
+  if (enabled()) {
+    if (doc.documentElement) {
+      attachObserver();
+      check();
+    } else {
+      syncObserver(true);
+    }
+  }
+
   return {
     check,
-    stop: () => observer.disconnect(),
+    stop: () => {
+      stopped = true;
+      observer?.disconnect();
+      observer = null;
+    },
   };
 }

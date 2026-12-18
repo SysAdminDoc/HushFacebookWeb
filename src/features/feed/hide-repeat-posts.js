@@ -40,7 +40,6 @@ export default {
     const forget = (element) => {
       for (const [id, owner] of first) if (owner === element) first.delete(id);
     };
-    posts.on('post/remove', ({ element }) => forget(element));
 
     const hide = (element, key) => {
       if (!hider.hide(element, REASON, undefined, matchedBy(key))) return;
@@ -51,6 +50,7 @@ export default {
     const watcher = watchPostChecks({
       posts,
       enabled,
+      onRemove: ({ element }) => forget(element),
       check(element) {
         // A post opened in a dialog is the feed's own post shown again, not a repeat or a first copy.
         if (!FILTERED.routes(route()) || inDialog(element)) return true;
@@ -87,7 +87,7 @@ export default {
       first = new Map();
       hidden = 0;
       hider.showAll(REASON);
-      if (on) watcher.recheckAll();
+      watcher.recheckAll();
     });
   },
 };
