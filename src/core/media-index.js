@@ -77,7 +77,7 @@ function sharperCopies(manifest, file, width, height, length) {
 // manifest offers: with no file, all of it in stream (null when there's no manifest to read),
 // and beside a file, the copies sharper than it in sharper. Its file entries say
 // NoProgressiveUrlForLive while it's live.
-export function videoFiles(video) {
+function readVideo(video) {
   const result = video?.videoDeliveryResponseFragment?.videoDeliveryResponseResult;
   const files = [];
   const seen = new Set();
@@ -106,7 +106,12 @@ export function videoFiles(video) {
     if (manifest || live) stream = { video: [], audio: null, ...manifest, duration: manifest?.duration ?? length, live: live || Boolean(manifest?.live) };
   }
   const { width, height } = videoSize(video);
-  return { files, dash, stream, sharper: sharperCopies(manifest, files[0], width, height, length), audio: manifest?.audio ?? null };
+  return { files, dash, stream, sharper: sharperCopies(manifest, files[0], width, height, length), audio: manifest?.audio ?? null, manifest, length, width, height };
+}
+
+export function videoFiles(video) {
+  const { files, dash, stream, sharper, audio } = readVideo(video);
+  return { files, dash, stream, sharper, audio };
 }
 
 // The video's own size, as Facebook's data gives it.
@@ -129,6 +134,7 @@ export function photoFile(photo) {
 
 export function createMediaIndex({ max = MAX_ITEMS } = {}) {
   const items = new Map(); // media id -> { kind, id, ... }
+  const durations = new Map(); // media id -> playable duration in seconds across split responses
   const cards = new Map(); // story card id -> media id
   const owners = new Map(); // story card id -> whose story it is
   const mediaOwners = new Map(); // photo or video id -> its owner's id
@@ -153,23 +159,43 @@ export function createMediaIndex({ max = MAX_ITEMS } = {}) {
     // __typename (live 2026-10-22), so its delivery fragment marks it as a video too.
     if (id && (value.__typename === 'Video' || (value.__typename === undefined && isObject(value.videoDeliveryResponseFragment)))) {
       if (typeof value.owner?.id === 'string') put(mediaOwners, id, value.owner.id);
-      const { files, dash, stream, sharper, audio } = videoFiles(value);
+      const { files, dash, stream, sharper, audio, manifest, length, width, height } = readVideo(value);
       const old = items.get(id);
       // A bare reference to a video ({__typename, id}) carries nothing to save. A stream that
       // offers nothing (no whole copies, not live) doesn't replace one that does.
       const usable = (entry) => Boolean(entry && (entry.live || entry.video.length));
       if (files.length || dash || stream) {
-        if (!(old?.kind === 'video' && (old.files.length > files.length || (!files.length && usable(old.stream) && !usable(stream))))) {
-          // An answer with the files but no manifest leaves the sharper copies and audio already found.
+        const keepOldFiles = old?.kind === 'video' && old.files.length > files.length;
+        const keepOldStream = old?.kind === 'video' && !files.length && !old.files.length && usable(old.stream) && !usable(stream);
+        const bestFiles = keepOldFiles ? old.files : files;
+        const bestWidth = keepOldFiles ? (old.width ?? width) : (width ?? (old?.kind === 'video' ? old.width : null));
+        const bestHeight = keepOldFiles ? (old.height ?? height) : (height ?? (old?.kind === 'video' ? old.height : null));
+        const bestLength = length ?? durations.get(id) ?? (old?.kind === 'video' ? old.stream?.duration ?? null : null);
+        if (bestLength > 0) put(durations, id, bestLength);
+        const bestDash = dash || Boolean(old?.kind === 'video' && old.dash);
+        const bestStream = bestFiles.length ? null : (keepOldStream ? old.stream : stream);
+        const bestAudio = audio ?? (old?.kind === 'video' ? old.audio : null);
+        const sourceManifest = manifest ?? (old?.kind === 'video' && old.stream && !old.stream.live && old.stream.video?.length ? old.stream : null);
+        const bestSharper = (bestFiles.length && sourceManifest
+          ? sharperCopies(sourceManifest, bestFiles[0], bestWidth, bestHeight, bestLength)
+          : sharper) ?? (old?.kind === 'video' ? old.sharper : null);
+        const hasNewMetadata = Boolean(
+          (bestDash && !old?.dash)
+          || (audio && audio !== old?.audio)
+          || (bestSharper && bestSharper !== old?.sharper),
+        );
+        if (!(keepOldFiles || keepOldStream) || hasNewMetadata) {
+          // Preserve progressive files, sharper copies, and DASH audio across split responses in either order.
           put(items, id, {
             kind: 'video',
             id,
-            files,
-            dash,
-            stream,
-            sharper: sharper ?? (old?.kind === 'video' ? old.sharper : null),
-            audio: audio ?? (old?.kind === 'video' ? old.audio : null),
-            ...videoSize(value),
+            files: bestFiles,
+            dash: bestDash,
+            stream: bestStream,
+            sharper: bestSharper,
+            audio: bestAudio,
+            width: bestWidth,
+            height: bestHeight,
           });
         }
       }

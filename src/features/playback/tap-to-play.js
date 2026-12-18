@@ -36,6 +36,16 @@ export const UNSEEN_PRESS_MS = 2000;
 export const VIEWER_INPUT_MS = 5000;
 export const VIEWER_OPEN_MS = 15000;
 
+// Module-private map keyed by document (handles userscript pageWindow vs doc.defaultView) so
+// Hush's own reel auto-advance (stopReelLoop) can authorize the incoming reel without exposing
+// a forgeable flag on window.
+const viewerAdvances = new WeakMap();
+const viewerKey = (win) => win?.document ?? win;
+export function allowViewerAdvance(win, at = Date.now()) {
+  const key = viewerKey(win);
+  if (key && Number.isFinite(at)) viewerAdvances.set(key, at);
+}
+
 export const isViewer = (route) => route?.type === 'reel' || route?.type === 'stories';
 
 export function shouldAllowPlay({ activationActive, aimedAtMedia, userStarted, inViewer = false, sinceInput = Infinity, openedHere = false }) {
@@ -128,12 +138,13 @@ export default {
       const inViewer = isViewer(route());
       const first = inViewer && opened && !opened.played && now() - opened.at <= VIEWER_OPEN_MS ? opened : null;
       const resource = resourceOf(this);
+      const advanceAt = viewerAdvances.get(viewerKey(win)) ?? -Infinity;
       const allowed = shouldAllowPlay({
         activationActive,
         aimedAtMedia: aimedAt(this),
         userStarted: sameResource(started.get(this), resource),
         inViewer,
-        sinceInput: now() - lastInput,
+        sinceInput: now() - Math.max(lastInput, advanceAt),
         openedHere: Boolean(first),
       });
       if (!allowed) {

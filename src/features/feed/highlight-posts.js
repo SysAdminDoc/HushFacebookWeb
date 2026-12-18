@@ -11,11 +11,11 @@ import { postFields } from '../../core/filters/page.js';
 export const MARK = 'data-hfw-highlight';
 
 export const COLORS = Object.freeze({
-  blue: '#1877f2',
-  gold: '#d97706',
-  green: '#16a34a',
-  purple: '#9333ea',
-  red: '#dc2626',
+  blue: Object.freeze({ light: '#1565D8', dark: '#5AA2FF' }),
+  gold: Object.freeze({ light: '#B45309', dark: '#F59E0B' }),
+  green: Object.freeze({ light: '#15803D', dark: '#4ADE80' }),
+  purple: Object.freeze({ light: '#7E22CE', dark: '#C084FC' }),
+  red: Object.freeze({ light: '#DC2626', dark: '#F87171' }),
 });
 
 export const COLOR_CHOICES = [
@@ -30,10 +30,14 @@ export const colorOf = (value) => (Object.hasOwn(COLORS, value) ? COLORS[value] 
 
 export function highlightCss(get) {
   const accent = colorOf(get('highlightPosts.color'));
-  // The bar sits at the start of the line, so a right-to-left Facebook (Arabic) gets it on the right.
-  return `:has(> [${MARK}]) { box-shadow: inset 4px 0 0 0 ${accent} !important; border-radius: 8px !important; }
-[dir="rtl"] :has(> [${MARK}]) { box-shadow: inset -4px 0 0 0 ${accent} !important; }
-@media (forced-colors: active) { :has(> [${MARK}]) { outline: 2px solid Highlight !important; outline-offset: -2px !important; } }`;
+  // Painted via ::before so it stays above opaque post cards (unlike an ancestor inset shadow),
+  // avoids amoledTheme.lines's ::after, and mirrors automatically in RTL via logical properties.
+  const host = `:has(> [${MARK}]):not(:has(> [data-hfw-hide]))`;
+  return `html, .__fb-light-mode { --hfw-highlight: ${accent.light}; }
+.__fb-dark-mode { --hfw-highlight: ${accent.dark}; }
+${host} { position: relative !important; }
+${host}::before { content: "" !important; position: absolute !important; inset-block: 0 !important; inset-inline-start: 0 !important; width: 4px !important; border-start-start-radius: 8px !important; border-end-start-radius: 8px !important; background: var(--hfw-highlight) !important; pointer-events: none !important; z-index: 1 !important; }
+@media (forced-colors: active) { ${host}::before { background: Highlight !important; } ${host} { outline: 2px solid Highlight !important; outline-offset: -2px !important; } }`;
 }
 
 const ROUTES = new Set(['home', 'groups', 'search']);
@@ -46,16 +50,23 @@ export function matchesHighlight({ rules, people }, fields) {
 }
 
 export function markHighlight(element, on) {
-  const target = element?.firstElementChild;
-  if (!target) return false;
+  if (!element) return false;
   if (on) {
-    if (target.hasAttribute(MARK)) return false;
+    for (const child of element.children ?? []) {
+      if (child.hasAttribute(MARK)) return false;
+    }
+    const target = element.firstElementChild;
+    if (!target) return false;
     target.setAttribute(MARK, '');
     return true;
   }
-  if (!target.hasAttribute(MARK)) return false;
-  target.removeAttribute(MARK);
-  return true;
+  let cleared = false;
+  for (const child of element.children ?? []) {
+    if (!child.hasAttribute(MARK)) continue;
+    child.removeAttribute(MARK);
+    cleared = true;
+  }
+  return cleared;
 }
 
 export function clearHighlights(doc) {
@@ -106,9 +117,13 @@ export default {
         const filter = current();
         if (!active(filter)) return true;
         const hit = matchesHighlight(filter, postFields(element));
-        if (hit && markHighlight(element, true)) {
-          highlighted++;
-          diagnostics?.changed();
+        if (hit) {
+          if (markHighlight(element, true)) {
+            highlighted++;
+            diagnostics?.changed();
+          }
+        } else {
+          markHighlight(element, false);
         }
         return hit;
       },

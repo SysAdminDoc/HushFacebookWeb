@@ -4,6 +4,7 @@
 
 import { cardButton } from '../feed/reel-skips.js';
 import { inReels } from '../playback/hold-for-speed.js';
+import { allowViewerAdvance } from '../playback/tap-to-play.js';
 
 export const END_MARGIN = 0.35; // seconds before the end, ahead of loop wrap
 const SHORTEST = 1; // seconds; ignore tiny clips or placeholders
@@ -11,6 +12,10 @@ export const INPUT_WINDOW = 1500; // ms after a click or key press that counts a
 
 const isVideo = (node) => node?.tagName === 'VIDEO';
 const sameReel = (video, mark) => Boolean(mark) && mark.src === (video.currentSrc || video.getAttribute('src') || '') && mark.duration === video.duration;
+const endMarginFor = (video) => {
+  const rate = Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1;
+  return Math.min(video.duration / 2, END_MARGIN * Math.max(1, rate));
+};
 const WRITING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"]';
 const MENU = '[role="menu"], [role="menuitem"], [role="menuitemradio"], [role="listbox"], [role="option"]';
 const PLAY_KEYS = new Set([' ', 'k', 'K', 'Enter']);
@@ -45,6 +50,7 @@ export function createReelEndControl({
 }) {
   const held = new WeakMap(); // video -> { src, duration } paused at end
   const advanced = new WeakMap(); // video -> { src, duration } already advanced
+  const seenTime = new WeakMap(); // video -> { src, duration, time } for wrap-around detection
   let paused = 0;
   let moved = 0;
   let lastInput = Number.NEGATIVE_INFINITY;
@@ -56,15 +62,27 @@ export function createReelEndControl({
     if (!isVideo(video) || !enabled() || !inViewer()) return;
     const { duration, currentTime } = video;
     if (!Number.isFinite(duration) || duration < SHORTEST) return;
-    if (event.type === 'timeupdate' && currentTime < duration - END_MARGIN) return;
+    const mark = markOf(video);
+    const margin = endMarginFor(video);
+    const prev = seenTime.get(video);
+    const wrapped = event.type === 'timeupdate'
+      && !video.paused
+      && sameReel(video, prev)
+      && prev.time >= Math.max(SHORTEST / 2, duration - Math.max(margin * 2, 1.5))
+      && currentTime < 0.5
+      && now() - lastInput >= INPUT_WINDOW;
+    if (event.type === 'timeupdate') seenTime.set(video, { ...mark, time: currentTime });
+    if (event.type === 'timeupdate' && currentTime < duration - margin && !wrapped) return;
     if (video.paused && event.type === 'timeupdate') return;
 
     if (mode() === 'next') {
       if (sameReel(video, advanced.get(video))) return;
       const button = findNext();
       if (button) {
-        advanced.set(video, markOf(video));
+        advanced.set(video, mark);
+        seenTime.delete(video);
         video.pause();
+        allowViewerAdvance(win, now());
         button.click();
         moved++;
         onChange?.();
@@ -74,7 +92,8 @@ export function createReelEndControl({
 
     if (video.paused) return;
     if (!sameReel(video, held.get(video))) paused++;
-    held.set(video, markOf(video));
+    held.set(video, mark);
+    seenTime.delete(video);
     video.pause();
     onChange?.();
   }
@@ -82,14 +101,17 @@ export function createReelEndControl({
   function onPlay(event) {
     const video = event.target;
     if (!isVideo(video)) return;
-    const atEnd = Number.isFinite(video.duration) && video.duration >= SHORTEST && video.currentTime >= video.duration - END_MARGIN;
-    if (!atEnd) {
+    const margin = Number.isFinite(video.duration) && video.duration >= SHORTEST ? endMarginFor(video) : END_MARGIN;
+    const atEnd = Number.isFinite(video.duration) && video.duration >= SHORTEST && video.currentTime >= video.duration - margin;
+    const wrappedPause = sameReel(video, held.get(video)) && video.currentTime < 0.5;
+    if (!atEnd && !wrappedPause) {
       if (!sameReel(video, held.get(video))) held.delete(video);
       if (!sameReel(video, advanced.get(video))) advanced.delete(video);
       return;
     }
     if (sameReel(video, held.get(video)) && now() - lastInput < INPUT_WINDOW) {
       held.delete(video);
+      seenTime.delete(video);
       video.currentTime = 0;
     }
   }

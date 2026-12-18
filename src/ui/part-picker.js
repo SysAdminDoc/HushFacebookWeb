@@ -132,11 +132,13 @@ export function startPartPicker({ root, host, doc, win, rules, onSave, onEnd }) 
     draw(picked && !result.line ? candidate : picked ? null : hovered, picked);
   }
 
-  function choose(node) {
+  function choose(node, { moveFocus = true } = {}) {
+    const focused = bar.getRootNode().activeElement;
     candidate = node;
     state = 'picked';
     result = rules.ruleFor(node);
     show();
+    if (!moveFocus && focused && Object.values(buttons).includes(focused) && !focused.disabled) return;
     const next = result.line ? buttons.save : result.refused === 'unclear' && !buttons.bigger.disabled ? buttons.bigger : buttons.again;
     next.focus({ preventScroll: true });
   }
@@ -148,11 +150,11 @@ export function startPartPicker({ root, host, doc, win, rules, onSave, onEnd }) 
     let next = candidate.parentElement;
     while (!top(next) && sameBox(next, candidate)) next = next.parentElement;
     smaller.push(candidate);
-    choose(next);
+    choose(next, { moveFocus: false });
   }
 
   function shrink() {
-    if (smaller.length) choose(smaller.pop());
+    if (smaller.length) choose(smaller.pop(), { moveFocus: false });
   }
 
   function pointAgain() {

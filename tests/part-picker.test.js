@@ -323,3 +323,35 @@ test("a pick on something of the script's own on the page says so", () => {
   assert.deepEqual(picker.state(), { state: 'picked', line: null, refused: 'ours' });
   assert.match(text(), /HushFacebook Web's own/);
 });
+
+test('keyboard activation of Bigger and Smaller keeps focus on the active button until it becomes disabled', () => {
+  const { doc, shadow, picker, saves, fire, button } = setup();
+  fire(doc.getElementById('market-word'), 'click');
+  assert.ok(shadow.activeElement === button('save'), 'initial click moves focus to Save');
+
+  // Tab to Bigger and press twice while it remains enabled: focus stays on Bigger, nothing saved.
+  button('bigger').focus();
+  button('bigger').click();
+  assert.equal(picker.state().line, 'navigation link /marketplace/ up 2');
+  assert.ok(shadow.activeElement === button('bigger'), 'focus stays on Bigger after first step');
+  button('bigger').click();
+  assert.equal(picker.state().line, 'navigation link /marketplace/ up 3');
+  assert.ok(shadow.activeElement === button('bigger'), 'focus stays on Bigger after second step');
+  assert.deepEqual(saves, []);
+
+  // Stepping to the top disables Bigger and moves focus cleanly to Save.
+  button('bigger').click();
+  assert.equal(button('bigger').disabled, true);
+  assert.ok(shadow.activeElement === button('save'), 'focus relocates to Save once Bigger disables');
+
+  // Focus Smaller and step down twice while still enabled; on final step Smaller disables and focus moves to Save.
+  button('smaller').focus();
+  button('smaller').click();
+  assert.ok(shadow.activeElement === button('smaller'), 'focus stays on Smaller while still enabled');
+  button('smaller').click();
+  assert.ok(shadow.activeElement === button('smaller'));
+  button('smaller').click();
+  assert.equal(button('smaller').disabled, true);
+  assert.ok(shadow.activeElement === button('save'), 'focus relocates to Save once Smaller disables');
+  assert.deepEqual(saves, []);
+});

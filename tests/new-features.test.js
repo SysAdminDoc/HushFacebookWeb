@@ -13,7 +13,10 @@ import { createHold, FAST, HOLD_MS, holdRate } from '../src/features/playback/ho
 import { isPlaceholderPrice, reasonFor } from '../src/features/marketplace/filter-marketplace.js';
 import { filterCache } from '../src/core/filters/engine.js';
 import { compileNames } from '../src/core/filters/lists.js';
-import highlightPosts, { clearHighlights, highlightCss, highlightRoute, MARK as HIGHLIGHT_MARK, matchesHighlight } from '../src/features/feed/highlight-posts.js';
+import highlightPosts, { clearHighlights, COLORS as HIGHLIGHT_COLORS, highlightCss, highlightRoute, MARK as HIGHLIGHT_MARK, markHighlight, matchesHighlight } from '../src/features/feed/highlight-posts.js';
+import { contrast } from '../src/features/appearance/accent.js';
+import { THEMES } from '../src/features/appearance/theme-palettes.js';
+import tapToPlay from '../src/features/playback/tap-to-play.js';
 
 const FB = 'https://www.facebook.com';
 const windows = [];
@@ -214,6 +217,216 @@ test('stopReelLoop advances to the next reel once in next mode', () => {
   assert.deepEqual(control.state(), { paused: 0, moved: 1 });
 });
 
+test('stopReelLoop scales end margin at 3x-4x speed, catches wrap-around, and authorizes tapToPlay in next mode', async () => {
+  const win = testWindow(`${FB}/reel/777888999/`);
+  windows.push(win);
+  const doc = win.document;
+  doc.body.innerHTML = `
+    <div role="main"><div><div>
+      <div role="button" aria-label="Previous Card"></div>
+      <div role="button" aria-label="Next Card" id="next"></div>
+    </div></div></div>
+  `;
+  let clock = 1000;
+  let playCalls = 0;
+  win.HTMLMediaElement.prototype.play = function () {
+    playCalls++;
+    return win.Promise.resolve();
+  };
+  let route = { type: 'reel', permalink: false };
+  const routeSubs = new Set();
+  tapToPlay.setup({
+    win,
+    router: {
+      current: () => route,
+      subscribe: (fn) => { routeSubs.add(fn); return () => routeSubs.delete(fn); },
+    },
+    enabled: () => true,
+    log: { debug() {} },
+    now: () => clock,
+  });
+
+  // 1) High playbackRate (3x and 4x) pauses before 250ms ticks can jump past END_MARGIN.
+  for (const rate of [3, 4]) {
+    const v = doc.createElement('video');
+    let paused = false;
+    let time = 9.0; // within 0.35 * rate (1.05s / 1.4s) of 10s, but outside unscaled 0.35s
+    Object.defineProperties(v, {
+      paused: { get: () => paused, configurable: true },
+      currentTime: { get: () => time, set: (val) => { time = val; }, configurable: true },
+      duration: { get: () => 10, configurable: true },
+      playbackRate: { get: () => rate, configurable: true },
+      currentSrc: { get: () => `https://video.xx.fbcdn.net/rate_${rate}.mp4`, configurable: true },
+    });
+    v.pause = () => { paused = true; };
+    doc.body.append(v);
+    const control = createReelEndControl({ doc, win, enabled: () => true, mode: () => 'pause', now: () => clock });
+    control.start();
+    stops.push(() => control.stop());
+    v.dispatchEvent(new win.Event('timeupdate'));
+    assert.equal(paused, true, `paused before loop wrap at ${rate}x`);
+    control.stop();
+  }
+
+  // 2) Wrap-around backstop catches a missed tick jumping from near end back to <0.5s.
+  const wrappedVideo = doc.createElement('video');
+  let wrappedPaused = false;
+  let wrappedTime = 8.9;
+  Object.defineProperties(wrappedVideo, {
+    paused: { get: () => wrappedPaused, configurable: true },
+    currentTime: { get: () => wrappedTime, set: (val) => { wrappedTime = val; }, configurable: true },
+    duration: { get: () => 10, configurable: true },
+    playbackRate: { get: () => 1, configurable: true },
+    currentSrc: { get: () => 'https://video.xx.fbcdn.net/wrapped.mp4', configurable: true },
+  });
+  wrappedVideo.pause = () => { wrappedPaused = true; };
+  doc.body.append(wrappedVideo);
+  const wrapControl = createReelEndControl({ doc, win, enabled: () => true, mode: () => 'pause', now: () => clock });
+  wrapControl.start();
+  stops.push(() => wrapControl.stop());
+  wrappedVideo.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(wrappedPaused, false);
+  wrappedTime = 0.1;
+  wrappedVideo.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(wrappedPaused, true, 'wrap-around backstop pauses loop');
+  wrapControl.stop();
+
+  // 3) In next mode with tapToPlay enabled, watching >15s past viewer open still allows the next reel to play.
+  const firstReel = doc.createElement('video');
+  firstReel.setAttribute('src', 'https://video.xx.fbcdn.net/first.mp4');
+  let firstPaused = false;
+  Object.defineProperties(firstReel, {
+    paused: { get: () => firstPaused, configurable: true },
+    currentTime: { get: () => 19.7, configurable: true },
+    duration: { get: () => 20, configurable: true },
+    currentSrc: { get: () => 'https://video.xx.fbcdn.net/first.mp4', configurable: true },
+  });
+  firstReel.pause = () => { firstPaused = true; };
+  doc.body.append(firstReel);
+  await firstReel.play(); // consumes the initial viewer open play
+
+  const nextReel = doc.createElement('video');
+  nextReel.setAttribute('src', 'https://video.xx.fbcdn.net/second.mp4');
+  doc.body.append(nextReel);
+  let nextPlayResult = null;
+  doc.getElementById('next').addEventListener('click', () => {
+    route = { type: 'reel', permalink: false };
+    for (const fn of routeSubs) fn(route);
+    nextPlayResult = nextReel.play();
+  });
+
+  // Advance clock >20s (well past VIEWER_OPEN_MS and VIEWER_INPUT_MS).
+  clock += 25000;
+  const nextControl = createReelEndControl({ doc, win, enabled: () => true, mode: () => 'next', now: () => clock });
+  nextControl.start();
+  stops.push(() => nextControl.stop());
+  const callsBefore = playCalls;
+  firstReel.dispatchEvent(new win.Event('timeupdate'));
+  assert.ok(nextPlayResult, 'Next Card click triggered next reel play');
+  await nextPlayResult;
+  assert.equal(playCalls, callsBefore + 1, 'tapToPlay authorized the incoming reel');
+});
+
+test('createMediaIndex merges DASH audio and sharper copies when manifest arrives after progressive files', () => {
+  const index = createMediaIndex();
+  // Response #1: two progressive files, no manifest yet.
+  index.scan({
+    __typename: 'Video',
+    id: '4242424242',
+    original_width: 1080,
+    original_height: 1920,
+    playable_duration_in_ms: 30000,
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        progressive_urls: [
+          { progressive_url: 'https://video.xx.fbcdn.net/hd.mp4', metadata: { quality: 'HD' } },
+          { progressive_url: 'https://video.xx.fbcdn.net/sd.mp4', metadata: { quality: 'SD' } },
+        ],
+      },
+    },
+  });
+  assert.equal(index.get('4242424242').audio, null);
+  assert.equal(index.get('4242424242').sharper, null);
+
+  // Response #2: manifest-only response (0 progressive files).
+  index.scan({
+    __typename: 'Video',
+    id: '4242424242',
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        dash_manifests: [{ manifest_xml: DASH_XML }],
+      },
+    },
+  });
+  const merged = index.get('4242424242');
+  assert.equal(merged.files.length, 2, 'kept both progressive files');
+  assert.equal(merged.dash, true);
+  assert.equal(merged.audio?.url, 'https://video.xx.fbcdn.net/v/t42/audio_128.mp4');
+  assert.ok(merged.sharper?.video?.length, 'computed sharper copies against retained HD file');
+  const plan = planSave({ feature: 'downloadVideos', kind: 'video', id: '4242424242', item: merged, author: 'Pat' }, { quality: 'audio' });
+  assert.equal(plan.quality, 'audio');
+  assert.equal(plan.url, 'https://video.xx.fbcdn.net/v/t42/audio_128.mp4');
+
+  // Also test 2-file progressive response followed by 1-file + manifest response.
+  const index2 = createMediaIndex();
+  index2.scan({
+    __typename: 'Video',
+    id: '4343434343',
+    original_width: 1080,
+    original_height: 1920,
+    playable_duration_in_ms: 30000,
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        progressive_urls: [
+          { progressive_url: 'https://video.xx.fbcdn.net/hd2.mp4', metadata: { quality: 'HD' } },
+          { progressive_url: 'https://video.xx.fbcdn.net/sd2.mp4', metadata: { quality: 'SD' } },
+        ],
+      },
+    },
+  });
+  index2.scan({
+    __typename: 'Video',
+    id: '4343434343',
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        progressive_urls: [{ progressive_url: 'https://video.xx.fbcdn.net/sd2.mp4', metadata: { quality: 'SD' } }],
+        dash_manifests: [{ manifest_xml: DASH_XML }],
+      },
+    },
+  });
+  assert.equal(index2.get('4343434343').files.length, 2);
+  assert.equal(index2.get('4343434343').audio?.url, 'https://video.xx.fbcdn.net/v/t42/audio_128.mp4');
+  assert.ok(index2.get('4343434343').sharper?.video?.length);
+
+  // Reverse order: manifest-only response first, progressive-only response second also yields sharper + audio.
+  const index3 = createMediaIndex();
+  index3.scan({
+    __typename: 'Video',
+    id: '4444444444',
+    original_width: 1080,
+    original_height: 1920,
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        dash_manifests: [{ manifest_xml: DASH_XML }],
+      },
+    },
+  });
+  index3.scan({
+    __typename: 'Video',
+    id: '4444444444',
+    videoDeliveryResponseFragment: {
+      videoDeliveryResponseResult: {
+        progressive_urls: [
+          { progressive_url: 'https://video.xx.fbcdn.net/hd3.mp4', metadata: { quality: 'HD' } },
+        ],
+      },
+    },
+  });
+  assert.equal(index3.get('4444444444').files.length, 1);
+  assert.equal(index3.get('4444444444').audio?.url, 'https://video.xx.fbcdn.net/v/t42/audio_128.mp4');
+  assert.ok(index3.get('4444444444').sharper?.video?.length, 'manifest-first then progressive derives sharper copies');
+});
+
 // --- 4. Configurable hold speed ---
 
 test('createHold uses configured speed and restores the original rate on release', () => {
@@ -282,11 +495,24 @@ test('filterMarketplace detects placeholder prices and Marketplace-only word mat
 
 // --- 6. Highlight posts ---
 
-test('highlightPosts matches words/people, marks the first child element, and clears when disabled', () => {
+test('highlightPosts matches words/people, paints via ::before with >=3:1 contrast, and clears stale marks', () => {
   assert.equal(highlightRoute({ type: 'home', permalink: false }), true);
   assert.equal(highlightRoute({ type: 'home', permalink: true }), false);
-  assert.match(highlightCss(() => 'gold'), /#d97706/);
-  assert.match(highlightCss(() => 'gold'), /\[dir="rtl"\] :has\(> \[data-hfw-highlight\]\) \{ box-shadow: inset -4px 0 0 0 #d97706/, 'the bar moves to the right on a right-to-left Facebook');
+  const goldCss = highlightCss(() => 'gold');
+  assert.match(goldCss, /--hfw-highlight:\s*#B45309/);
+  assert.match(goldCss, /\.__fb-dark-mode \{ --hfw-highlight:\s*#F59E0B; \}/);
+  assert.match(goldCss, /:has\(> \[data-hfw-highlight\]\):not\(:has\(> \[data-hfw-hide\]\)\)::before \{[^}]*inset-inline-start: 0 !important;[^}]*z-index: 1 !important;/, 'paints above opaque cards, skips hidden notes, and mirrors automatically in RTL');
+
+  const lightSurfaces = ['#FFFFFF', '#F0F2F5', ...THEMES.flatMap((t) => [t.light.card, t.light.page])];
+  const darkSurfaces = ['#252728', '#1C1D1E', '#000000', ...THEMES.flatMap((t) => [t.dark.card, t.dark.page])];
+  for (const [name, pair] of Object.entries(HIGHLIGHT_COLORS)) {
+    for (const surface of lightSurfaces) {
+      assert.ok(contrast(pair.light, surface) >= 3, `${name} light (${pair.light}) on ${surface} >= 3:1`);
+    }
+    for (const surface of darkSurfaces) {
+      assert.ok(contrast(pair.dark, surface) >= 3, `${name} dark (${pair.dark}) on ${surface} >= 3:1`);
+    }
+  }
 
   const cache = filterCache();
   const filter = { rules: cache('neighborhood alert').rules, people: compileNames('Mayor Office') };
@@ -308,6 +534,7 @@ test('highlightPosts matches words/people, marks the first child element, and cl
   const postEl = doc.getElementById('post');
   const postListeners = new Map();
   const settingListeners = new Set();
+  const routeListeners = new Set();
   let on = true;
   highlightPosts.setup({
     doc,
@@ -315,7 +542,7 @@ test('highlightPosts matches words/people, marks the first child element, and cl
       on(type, fn) { postListeners.set(type, fn); return () => postListeners.delete(type); },
       current: () => [{ element: postEl }],
     },
-    router: { current: () => ({ type: 'home', permalink: false }), subscribe: () => () => {} },
+    router: { current: () => ({ type: 'home', permalink: false }), subscribe: (fn) => { routeListeners.add(fn); return () => routeListeners.delete(fn); } },
     settings: { subscribe: (fn) => { settingListeners.add(fn); return () => settingListeners.delete(fn); } },
     enabled: () => on,
     option: (key) => (key === 'words' ? 'water main' : key === 'people' ? '' : 'blue'),
@@ -324,6 +551,20 @@ test('highlightPosts matches words/people, marks the first child element, and cl
   postListeners.get('post/add')({ element: postEl });
   assert.equal(postEl.hasAttribute(HIGHLIGHT_MARK), false, 'never marks the feed direct child');
   assert.equal(doc.getElementById('inner').hasAttribute(HIGHLIGHT_MARK), true, 'marks the first child element');
+
+  // If Facebook prepends a child so the mark sits on a non-first child, markHighlight(postEl, false) still clears it.
+  const prepended = doc.createElement('div');
+  postEl.prepend(prepended);
+  assert.equal(markHighlight(postEl, false), true, 'clears mark on non-first child');
+  assert.equal(doc.getElementById('inner').hasAttribute(HIGHLIGHT_MARK), false);
+  prepended.remove();
+
+  // Re-highlight via route recheck, then mutate post text so hit becomes false on recheck: stale mark is cleared.
+  for (const fn of routeListeners) fn();
+  assert.equal(doc.getElementById('inner').hasAttribute(HIGHLIGHT_MARK), true);
+  postEl.querySelector('[data-ad-rendering-role="story_message"]').textContent = 'Sunny weekend ahead';
+  for (const fn of routeListeners) fn();
+  assert.equal(doc.getElementById('inner').hasAttribute(HIGHLIGHT_MARK), false, 'stale highlight cleared when post no longer matches');
 
   on = false;
   for (const fn of settingListeners) fn();
