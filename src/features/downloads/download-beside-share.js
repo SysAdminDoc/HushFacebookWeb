@@ -248,12 +248,31 @@ export function createShareDownloads({
     }
   }
 
+  function fitBatch(list) {
+    if (!list.length) return;
+    // Phase 1: read Share button heights and worded status before mutating style/attributes.
+    const measured = list.map((entry) => {
+      const share = entry.item.querySelector('[role="button"]') ?? entry.item;
+      return {
+        entry,
+        height: Math.round(share.getBoundingClientRect().height),
+        worded: shareWorded(entry.item),
+      };
+    });
+    // Phase 2: apply height and clear data-compact in one write pass.
+    for (const { entry, height } of measured) {
+      if (height >= 20) entry.host.style.setProperty('--hfw-height', `${height}px`);
+      entry.host.removeAttribute('data-compact');
+    }
+    // Phase 3: measure overflow/wrapping for worded entries in one read pass, then apply data-compact.
+    const compact = measured
+      .filter(({ entry, worded }) => !worded || crowded(entry.row, entry.host, entry.item))
+      .map(({ entry }) => entry);
+    for (const entry of compact) entry.host.setAttribute('data-compact', '');
+  }
+
   function fit(entry) {
-    const share = entry.item.querySelector('[role="button"]') ?? entry.item;
-    const height = Math.round(share.getBoundingClientRect().height);
-    if (height >= 20) entry.host.style.setProperty('--hfw-height', `${height}px`);
-    entry.host.removeAttribute('data-compact');
-    if (!shareWorded(entry.item) || crowded(entry.row, entry.host, entry.item)) entry.host.setAttribute('data-compact', '');
+    fitBatch([entry]);
   }
 
   function drop(entry) {
@@ -293,6 +312,7 @@ export function createShareDownloads({
     }
     const rows = wanted();
     const kept = new Set();
+    const toFit = [];
     for (const entry of [...entries]) {
       const want = rows.get(entry.row);
       if (!want || kept.has(entry.row) || !entry.row.isConnected) {
@@ -305,7 +325,7 @@ export function createShareDownloads({
       label(entry);
       if (entry.host.parentElement !== entry.row || entry.host.previousElementSibling !== want.item) {
         want.item.after(entry.host);
-        fit(entry);
+        toFit.push(entry);
       }
     }
     for (const [row, want] of rows) {
@@ -314,11 +334,12 @@ export function createShareDownloads({
       entries.add(entry);
       want.item.after(entry.host);
       resizer?.observe(row);
-      fit(entry);
+      toFit.push(entry);
     }
     // One left by an earlier run of the script, or anywhere this one didn't put it.
     const ours = new Set([...entries].map((entry) => entry.host));
     for (const stray of doc.querySelectorAll(HOST)) if (!ours.has(stray)) stray.remove();
+    fitBatch(toFit);
     if (waiting && !settled && observer) schedule(POLL_MS);
   }
 

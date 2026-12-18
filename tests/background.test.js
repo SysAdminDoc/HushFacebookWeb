@@ -2635,3 +2635,14 @@ test('download keys matching Object.prototype names do not collide with prototyp
     assert.equal(cancel.ok, true, `cancel with key ${key} succeeds`);
   }
 });
+
+test('background accepts .m4a audio-only download filenames', async () => {
+  const current = worker();
+  const res = await ask(current, {
+    type: 'download',
+    url: 'https://video.xx.fbcdn.net/v/t42/audio_128.mp4',
+    name: 'Pat reel 12345 audio.m4a',
+    key: '11111111-2222-4333-8444-555555555555',
+  });
+  assert.equal(res.ok, true);
+});

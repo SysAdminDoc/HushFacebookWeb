@@ -463,13 +463,21 @@ export default {
     let emptyPages = 0;
     let cards = null;
     if (doc && router) {
+      let passFilter = null;
       cards = watchListingCards({
         doc,
         route: () => router.current(),
-        active: () => enabled() && drawn.size > 0 && filtering(filter()),
+        active: () => {
+          if (!enabled() || drawn.size === 0) {
+            passFilter = null;
+            return false;
+          }
+          passFilter = filter();
+          return filtering(passFilter);
+        },
         reasonOf: (id) => {
           const known = drawn.get(id);
-          return known ? reasonFor(known.listing, filter()) : null;
+          return known ? reasonFor(known.listing, passFilter ?? filter()) : null;
         },
         onHidden: (id, reason) => {
           const known = drawn.get(id);

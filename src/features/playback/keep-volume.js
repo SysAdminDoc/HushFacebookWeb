@@ -281,10 +281,14 @@ export function createVolumeKeeper({
 
   const onInput = (event) => {
     if (!trusted(event)) return;
+    inputSeen = true;
+    if (!enabled()) {
+      lastPath = [];
+      return;
+    }
     lastInput = now();
     lastPath = event.type === 'keydown' ? [] : (event.composedPath?.() ?? [event.target]).filter((node) => node?.nodeType === 1);
     lastKey = event.type === 'keydown' ? String(event.key ?? '') : '';
-    inputSeen = true;
     if (!woken) {
       woken = true;
       defer(wake);

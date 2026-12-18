@@ -655,3 +655,263 @@ test('highlightPosts matches words/people, paints via ::before with >=3:1 contra
   assert.equal(doc.getElementById('inner').hasAttribute(HIGHLIGHT_MARK), false, 'clears mark when disabled');
   clearHighlights(doc);
 });
+
+test('hot-path guards: disabled floating button schedules 0 rAFs, mediaAt deduplicates videos, disabled keep-volume skips composedPath, and filterMarketplace snapshots filter once per pass', async () => {
+  const { createDownloadButton, mediaAt } = await import('../src/features/downloads/button.js');
+  const { createVolumeKeeper } = await import('../src/features/playback/keep-volume.js');
+  const { createMemoryStorage } = await import('../src/core/storage.js');
+
+  // 1) Disabled floating button schedules 0 rAFs on pointermove and recheck, while keeping point fresh.
+  const win = testWindow(`${FB}/`);
+  windows.push(win);
+  let rafs = 0;
+  let btnOn = false;
+  win.requestAnimationFrame = () => { rafs++; return 1; };
+  const btn = createDownloadButton({ doc: win.document, win, active: () => btnOn, find: () => null, run: async () => {} });
+  stops.push(() => btn.stop());
+  win.document.dispatchEvent(new win.PointerEvent('pointermove', { clientX: 50, clientY: 50 }));
+  btn.recheck();
+  assert.equal(rafs, 0, 'disabled button schedules no rAF on pointermove or recheck');
+  btnOn = true;
+  btn.recheck();
+  assert.equal(rafs, 1, 'enabling and rechecking uses fresh pointer coordinates immediately');
+
+  // 1b) mediaAt measures each video at most once across ancestor walks and stops before body/html.
+  win.document.body.innerHTML = `<div id="outer"><div id="a"><div id="b"><video id="v1"></video><span id="hit"></span></div></div><video id="outside"></video></div><video id="body-video"></video>`;
+  let v1Measures = 0;
+  let outsideMeasures = 0;
+  let bodyVideoMeasures = 0;
+  const v1 = win.document.getElementById('v1');
+  const outside = win.document.getElementById('outside');
+  const bodyVideo = win.document.getElementById('body-video');
+  v1.getBoundingClientRect = () => { v1Measures++; return { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200 }; };
+  outside.getBoundingClientRect = () => { outsideMeasures++; return { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200 }; };
+  bodyVideo.getBoundingClientRect = () => { bodyVideoMeasures++; return { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200 }; };
+  win.document.elementsFromPoint = () => [win.document.getElementById('hit')];
+  assert.equal(mediaAt(win.document, null, 500, 500), null);
+  assert.equal(v1Measures, 1, 'v1 measured once across ancestor walk');
+  assert.equal(outsideMeasures, 1, 'outside video inside outer div measured once');
+  assert.equal(bodyVideoMeasures, 0, 'sibling video under doc.body is never measured');
+
+  // 1c) download-beside-share batches DOM inserts -> layout reads -> style writes across posts.
+  const { createShareDownloads } = await import('../src/features/downloads/download-beside-share.js');
+  const dbsWin = testWindow(`${FB}/`);
+  windows.push(dbsWin);
+  const ops = [];
+  const makePost = (n) => {
+    const post = dbsWin.document.createElement('div');
+    post.setAttribute('aria-posinset', String(n));
+    post.innerHTML = `<img src="https://scontent.xx.fbcdn.net/p${n}.jpg"><div class="row">
+      <div class="like"><div role="button" data-ad-rendering-role="like_button">Like</div></div>
+      <div class="share"><div role="button" data-ad-rendering-role="share_button">Share</div></div>
+    </div>`;
+    const img = post.querySelector('img');
+    img.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 300, width: 300, height: 300 });
+    const shareItem = post.querySelector('.share');
+    const origAfter = shareItem.after.bind(shareItem);
+    shareItem.after = (...nodes) => {
+      ops.push(`insert:${n}`);
+      for (const node of nodes) {
+        const origSetProp = node.style.setProperty.bind(node.style);
+        node.style.setProperty = (prop, val) => {
+          if (prop === '--hfw-height') ops.push(`write:${n}`);
+          return origSetProp(prop, val);
+        };
+      }
+      return origAfter(...nodes);
+    };
+    const shareBtn = shareItem.querySelector('[role="button"]');
+    Object.defineProperty(shareBtn, '__reactHandles$x1y2', { value: new Set(), enumerable: false });
+    shareBtn.getBoundingClientRect = () => {
+      ops.push(`read:${n}`);
+      return { left: 0, top: 0, right: 80, bottom: 32, width: 80, height: 32 };
+    };
+    return post;
+  };
+  dbsWin.document.body.append(makePost(1), makePost(2));
+  const dbs = createShareDownloads({
+    doc: dbsWin.document,
+    win: dbsWin,
+    enabled: () => true,
+    find: (el) => ({ kind: 'photo', element: el }),
+    run: async () => {},
+  });
+  stops.push(() => dbs.stop());
+  dbs.scan();
+  assert.deepEqual(ops, ['insert:1', 'insert:2', 'read:1', 'read:2', 'write:1', 'write:2'], 'scan batches inserts, then reads, then style writes');
+
+  // 2) Disabled keep-volume does not call composedPath() on pointerdown (unlike when enabled).
+  const dispatchCount = (on) => {
+    const kWin = testWindow(`${FB}/`);
+    windows.push(kWin);
+    const keeper = createVolumeKeeper({
+      doc: kWin.document,
+      win: kWin,
+      storage: createMemoryStorage(),
+      enabled: () => on,
+      trusted: () => true,
+    });
+    keeper.start();
+    let calls = 0;
+    const ev = new kWin.PointerEvent('pointerdown', { bubbles: true });
+    ev.composedPath = () => { calls++; return [kWin.document.body, kWin.document, kWin]; };
+    kWin.document.body.dispatchEvent(ev);
+    return calls;
+  };
+  const offCalls = dispatchCount(false);
+  const onCalls = dispatchCount(true);
+  assert.equal(onCalls, offCalls + 1, 'disabled keep-volume skips composedPath allocation compared to enabled');
+
+  // 3) filterMarketplace snapshots filter() once per watchListingCards pass across multiple listings.
+  const mpWin = testWindow(`${FB}/marketplace/`);
+  windows.push(mpWin);
+  mpWin.document.body.innerHTML = `<div role="main"><div class="grid">
+    <div><a href="/marketplace/item/111111/">One</a></div>
+    <div><a href="/marketplace/item/222222/">Two</a></div>
+    <div><a href="/marketplace/item/333333/">Three</a></div>
+  </div></div>`;
+  let optionReads = 0;
+  const transforms = [];
+  const routeSubs = [];
+  filterMarketplace.setup({
+    doc: mpWin.document,
+    net: { transformResponses: (rule) => transforms.push(rule) },
+    router: { current: () => ({ type: 'marketplace', path: '/marketplace/' }), subscribe: (fn) => routeSubs.push(fn) },
+    settings: { get: () => '', subscribe: () => () => {} },
+    storage: null,
+    diagnostics: { add() {}, changed() {}, decide() {} },
+    enabled: () => true,
+    option: (key) => {
+      if (key === 'minPrice') optionReads++;
+      return key === 'shipped' ? true : key === 'words' ? false : '';
+    },
+  });
+  // Seed 3 drawn listings via inline data-sjs shape (so watchListingCards tracks them).
+  transforms[0].transform({
+    result: {
+      data: {
+        edges: [111111, 222222, 333333].map((id, i) => ({
+          cursor: `c${i}`,
+          node: { __typename: 'MarketplaceFeedListingStoryObject', listing: { id: String(id), marketplace_listing_title: `Item ${i}`, delivery_types: ['SHIPPING_ONSITE'] } },
+        })),
+      },
+      extensions: {},
+    },
+  }, { transport: 'json-parse' });
+  optionReads = 0;
+  for (const fn of routeSubs) fn();
+  assert.equal(optionReads, 1, 'filter() computed once for the whole 3-card pass');
+  assert.equal(mpWin.document.querySelectorAll('[data-hfw-filtered-listing]').length, 3, 'all 3 cards marked hidden using the single snapshot');
+});
+
+test('v0.0.68 edge coverage: copyToClipboard async/failure, postPermalink rungs 2-6, stopReelLoop guards, highlightPosts remove/re:', async () => {
+  const win = testWindow(`${FB}/`);
+  windows.push(win);
+  const doc = win.document;
+
+  // copyToClipboard async success & total failure.
+  let written = '';
+  const okAsync = await copyToClipboard('https://www.facebook.com/p/1', {
+    win: { navigator: { clipboard: { writeText: async (txt) => { written = txt; } } } },
+    doc,
+  });
+  assert.equal(okAsync, true);
+  assert.equal(written, 'https://www.facebook.com/p/1');
+  const failAll = await copyToClipboard('x', { win: { navigator: {} }, doc: { body: null } });
+  assert.equal(failAll, false);
+
+  // postPermalink rungs 2-6.
+  for (const [href, expected] of [
+    ['/story.php?story_fbid=pfbid0abc123&id=1&fbclid=x', 'https://www.facebook.com/story.php?story_fbid=pfbid0abc123&id=1'],
+    ['/someone/pfbid0xyz999/?comment_id=5', 'https://www.facebook.com/someone/pfbid0xyz999/'],
+    ['/reel/1234567890/?s=tab', 'https://www.facebook.com/reel/1234567890/?s=tab'],
+    ['/watch/?v=9876543210&fbclid=z', 'https://www.facebook.com/watch/?v=9876543210'],
+    ['/photo/?fbid=5555555555&set=a.1', 'https://www.facebook.com/photo/?fbid=5555555555&set=a.1'],
+  ]) {
+    doc.body.innerHTML = `<div role="article"><a href="${href}">Link</a></div>`;
+    assert.equal(postPermalink(doc.querySelector('[role="article"]')), expected, href);
+  }
+
+  // stopReelLoop: disabled, off-viewer, short clip (<1s), no next button falls back to pause, input in textbox ignored.
+  let enabled = false;
+  let inViewer = true;
+  let hasNext = false;
+  let paused = false;
+  let time = 9.9;
+  let dur = 10;
+  let clock = 5000;
+  const v = doc.createElement('video');
+  Object.defineProperties(v, {
+    paused: { get: () => paused, configurable: true },
+    currentTime: { get: () => time, set: (x) => { time = x; }, configurable: true },
+    duration: { get: () => dur, configurable: true },
+    currentSrc: { get: () => 'https://video.xx.fbcdn.net/edge.mp4', configurable: true },
+  });
+  v.pause = () => { paused = true; };
+  v.play = () => { paused = false; v.dispatchEvent(new win.Event('play')); };
+  const input = doc.createElement('input');
+  doc.body.replaceChildren(v, input);
+  const ctl = createReelEndControl({
+    doc,
+    win,
+    enabled: () => enabled,
+    mode: () => 'next',
+    inViewer: () => inViewer,
+    findNext: () => (hasNext ? { click() {} } : null),
+    trusted: () => true,
+    now: () => clock,
+  });
+  ctl.start();
+  stops.push(() => ctl.stop());
+  v.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(paused, false, 'ignored when disabled');
+  enabled = true;
+  inViewer = false;
+  v.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(paused, false, 'ignored outside viewer');
+  inViewer = true;
+  dur = 0.5;
+  v.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(paused, false, 'ignored for short <1s clip');
+  dur = 10;
+  v.dispatchEvent(new win.Event('timeupdate'));
+  assert.equal(paused, true, 'no Next Card button falls back to pausing');
+  // Typing Space inside an input must not count as user play trigger.
+  input.dispatchEvent(new win.KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  v.play();
+  assert.equal(time, 9.9, 'textbox keydown does not rewind paused reel');
+
+  // highlightPosts: re: pattern alone, people list alone, and post/remove cleanup.
+  doc.body.innerHTML = `<div aria-posinset="1" id="hp"><div id="hp-in"><h3><a href="/ada">Ada Lovelace</a></h3><div data-ad-rendering-role="story_message">Launch #42</div></div></div>`;
+  const postEl = doc.getElementById('hp');
+  const listeners = new Map();
+  const settingSubs = [];
+  let hpWords = 're:launch #\\d+';
+  let hpPeople = '';
+  const emit = (type, payload) => {
+    for (const fn of listeners.get(type) ?? []) fn(payload);
+  };
+  highlightPosts.setup({
+    doc,
+    posts: {
+      on: (type, fn) => {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+        return () => {};
+      },
+      current: () => [{ element: postEl }],
+    },
+    router: { current: () => ({ type: 'home', permalink: false }), subscribe: () => () => {} },
+    settings: { subscribe: (fn) => { settingSubs.push(fn); return () => {}; } },
+    enabled: () => true,
+    option: (k) => (k === 'words' ? hpWords : k === 'people' ? hpPeople : 'purple'),
+  });
+  emit('post/add', { element: postEl });
+  assert.equal(doc.getElementById('hp-in').hasAttribute(HIGHLIGHT_MARK), true, 'matches re: pattern alone');
+  emit('post/remove', { element: postEl });
+  assert.equal(doc.getElementById('hp-in').hasAttribute(HIGHLIGHT_MARK), false, 'post/remove clears highlight');
+  hpWords = '';
+  hpPeople = 'Ada Lovelace';
+  for (const fn of settingSubs) fn();
+  assert.equal(doc.getElementById('hp-in').hasAttribute(HIGHLIGHT_MARK), true, 'matches people list alone');
+});

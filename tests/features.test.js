@@ -54,3 +54,11 @@ test('the settings schema builds and every option default is valid', () => {
   const schema = buildSchema(features);
   for (const spec of schema.values()) assert.ok(isValid(spec, spec.default), `${spec.key}: default ${JSON.stringify(spec.default)}`);
 });
+
+test('every webOnly feature is documented in docs/feature-parity.md', async () => {
+  const parity = await readFile(new URL('../docs/feature-parity.md', import.meta.url), 'utf8');
+  for (const feature of features) {
+    if (!feature.webOnly) continue;
+    assert.ok(parity.includes(`| ${feature.title} |`), `${feature.id} (${feature.title}) missing from docs/feature-parity.md`);
+  }
+});

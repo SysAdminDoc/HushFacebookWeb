@@ -99,9 +99,13 @@ export function mediaAt(doc, host, x, y, { through = false } = {}) {
     }
     above.push(element);
   }
+  const checked = new Set();
   let node = stack[0] ?? null;
   for (let level = 0; node && level < LOOK_UP; level++, node = node.parentElement) {
+    if (level > 0 && (node === doc.body || node === doc.documentElement)) break;
     for (const video of node.querySelectorAll('video')) {
+      if (checked.has(video)) continue;
+      checked.add(video);
       const rect = video.getBoundingClientRect();
       if (big(rect) && inside(rect, x, y)) return video;
     }
@@ -631,6 +635,7 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
 
   const onMove = (event) => {
     point = { x: event.clientX, y: event.clientY };
+    if (!active() && !current) return;
     if (!frame) frame = win.requestAnimationFrame(check);
   };
   const onScroll = () => {
@@ -665,6 +670,7 @@ export function createDownloadButton({ doc, win, find, run, active, log, onMissi
     // video under the pointer or focus pauses or plays: find() is asked again.
     // media: the one that changed. A button up on other media has nothing to look at again.
     recheck(media) {
+      if (!active() && !current) return;
       if (busy() || (media && button && !button.hidden && media !== current)) return;
       stale = true;
       const focused = doc.activeElement;
