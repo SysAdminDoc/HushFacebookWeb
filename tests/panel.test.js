@@ -3149,7 +3149,7 @@ test('accentColor.custom and systemFont.font show inline .field-error for invali
   fontInput.value = 'Arial; }';
   fontInput.dispatchEvent(new win.Event('change'));
   await tick();
-  assert.match(shadow.querySelector('.field-error')?.textContent ?? '', /letters, numbers, and spaces/);
+  assert.match(shadow.querySelector('.field-error')?.textContent ?? '', /letters, numbers, spaces or \. _ & \+ -/);
   assert.equal(settings.get('systemFont.font'), '');
 
   // Switching language re-renders the active .field-error in the new language.

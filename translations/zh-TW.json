@@ -243,7 +243,7 @@
   "Each post shows the day and time it went up next to Facebook's short \"3h\" or \"2d\". You don't have to point at it to find out.": "在每則貼文的「3 小時」或「2 天」等簡短時間旁顯示發文日期和時間，不必把滑鼠移上去就能看到。",
   "Emoji swapped for your own": "已換成系統樣式的表情符號",
   "Enter a 6-digit hex color like #7B3FE4.": "請輸入 6 位數十六進位色碼，例如 #7B3FE4。",
-  "Enter a font name using letters, numbers, and spaces only.": "請輸入僅包含字母、數字與空格的字型名稱。",
+  "Enter a font name with only letters, numbers, spaces or . _ & + -": "請輸入只含字母、數字、空格或 . _ & + - 的字型名稱",
   "Enter a number from {min} to {max}.": "請輸入 {min} 到 {max} 之間的數字。",
   "Environment": "執行環境",
   "Events": "活動",

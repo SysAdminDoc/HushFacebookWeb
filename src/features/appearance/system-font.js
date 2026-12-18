@@ -37,7 +37,7 @@ export default {
   options: [
     {
       key: 'font', type: 'text', lines: 1, label: 'Or a font you have installed, by name', default: '', maxLength: 64,
-      validate: (value) => (String(value ?? '').trim() && !fontName(value) ? t('Enter a font name using letters, numbers, and spaces only.') : null),
+      validate: (value) => (String(value ?? '').trim() && !fontName(value) ? t('Enter a font name with only letters, numbers, spaces or . _ & + -') : null),
     },
   ],
   css: fontCss,

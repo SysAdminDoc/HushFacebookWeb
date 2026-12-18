@@ -252,7 +252,7 @@
   "Each post shows the day and time it went up next to Facebook's short \"3h\" or \"2d\". You don't have to point at it to find out.": "Рядом с коротким «3 ч» или «2 дн.» от Facebook у каждой публикации видны день и время её появления. Не нужно наводить на неё указатель, чтобы это узнать.",
   "Emoji swapped for your own": "Эмодзи, заменённые на системные",
   "Enter a 6-digit hex color like #7B3FE4.": "Введите 6-значный hex-цвет, например #7B3FE4.",
-  "Enter a font name using letters, numbers, and spaces only.": "Введите название шрифта, используя только буквы, цифры и пробелы.",
+  "Enter a font name with only letters, numbers, spaces or . _ & + -": "Введите название шрифта только из букв, цифр, пробелов или . _ & + -",
   "Enter a number from {min} to {max}.": "Введите число от {min} до {max}.",
   "Environment": "Окружение",
   "Events": "Мероприятия",

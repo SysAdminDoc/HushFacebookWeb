@@ -246,7 +246,7 @@
   "Each post shows the day and time it went up next to Facebook's short \"3h\" or \"2d\". You don't have to point at it to find out.": "Each post shows the day and time it went up next to Facebook's short \"3h\" or \"2d\". You don't have to point at it to find out.",
   "Emoji swapped for your own": "Emoji swapped for your own",
   "Enter a 6-digit hex color like #7B3FE4.": "Enter a 6-digit hex color like #7B3FE4.",
-  "Enter a font name using letters, numbers, and spaces only.": "Enter a font name using letters, numbers, and spaces only.",
+  "Enter a font name with only letters, numbers, spaces or . _ & + -": "Enter a font name with only letters, numbers, spaces or . _ & + -",
   "Enter a number from {min} to {max}.": "Enter a number from {min} to {max}.",
   "Environment": "Environment",
   "Events": "Events",
