@@ -33,6 +33,7 @@ import hideStoriesTray from './feed/hide-stories-tray.js';
 import hideFriendRequestsColumn from './feed/hide-friend-requests-column.js';
 import hidePostBox from './feed/hide-post-box.js';
 import hidePostsByWords from './feed/filters.js';
+import highlightPosts from './feed/highlight-posts.js';
 import hideSeenPosts from './feed/hide-seen-posts.js';
 import hideOldPosts from './feed/hide-old-posts.js';
 import keepPostsHidden from './feed/keep-posts-hidden.js';
@@ -50,6 +51,7 @@ import blockAdTelemetry from './privacy/ad-telemetry.js';
 import hideSponsoredReels from './reels/hide-sponsored-reels.js';
 import noWatchHistory from './reels/no-watch-history.js';
 import cleanUpReels from './reels/clean-up-reels.js';
+import stopReelLoop from './reels/stop-reel-loop.js';
 import anonymousStories from './stories/anonymous-stories.js';
 import stopStoryAdvance from './stories/stop-advance.js';
 import hideSponsoredSearch from './search/hide-sponsored-search.js';
@@ -74,6 +76,7 @@ import commentsAsWritten from './comments/comments-as-written.js';
 import sanitizeLinks from './links/sanitize-links.js';
 import directLinks from './links/direct-links.js';
 import shareSheet from './links/share-sheet.js';
+import copyCleanLink from './links/copy-clean-link.js';
 import tapToPlay from './playback/tap-to-play.js';
 import pauseOffscreenVideos from './playback/pause-offscreen-videos.js';
 import limitHdr from './playback/hdr-brightness.js';
@@ -123,9 +126,9 @@ import customCss from './appearance/custom-css.js';
 import blockInstantGamesAds from './games/block-ads.js';
 
 export const features = [
-  hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, hideReelsInFeed, hideStoriesTray, hideFriendRequestsColumn, hidePostBox, hidePostsByWords, hideSeenPosts, hideOldPosts, keepPostsHidden, hideRepeatPosts, hideAiPosts, keepPostDates, keepFeedPlace, loadAhead, showLoadProgress, hideFollowButtons, hideCounts, expandLongPosts,
-  hideSponsoredReels, noWatchHistory, cleanUpReels, anonymousStories, stopStoryAdvance, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
-  commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
+  hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, hideReelsInFeed, hideStoriesTray, hideFriendRequestsColumn, hidePostBox, hidePostsByWords, highlightPosts, hideSeenPosts, hideOldPosts, keepPostsHidden, hideRepeatPosts, hideAiPosts, keepPostDates, keepFeedPlace, loadAhead, showLoadProgress, hideFollowButtons, hideCounts, expandLongPosts,
+  hideSponsoredReels, noWatchHistory, cleanUpReels, stopReelLoop, anonymousStories, stopStoryAdvance, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
+  commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, copyCleanLink, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
   keepSpeed, keepVolume, holdForSpeed, pictureInPicture, frameStep, keepControls, videoQuality, rememberWatched, hideVideoSuggestions,
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, plainerPages, hideParts, widerFeed, screenshotMode,
   menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, blockInstantGamesAds,

@@ -106,7 +106,7 @@ export function videoFiles(video) {
     if (manifest || live) stream = { video: [], audio: null, ...manifest, duration: manifest?.duration ?? length, live: live || Boolean(manifest?.live) };
   }
   const { width, height } = videoSize(video);
-  return { files, dash, stream, sharper: sharperCopies(manifest, files[0], width, height, length) };
+  return { files, dash, stream, sharper: sharperCopies(manifest, files[0], width, height, length), audio: manifest?.audio ?? null };
 }
 
 // The video's own size, as Facebook's data gives it.
@@ -153,15 +153,24 @@ export function createMediaIndex({ max = MAX_ITEMS } = {}) {
     // __typename (live 2026-10-22), so its delivery fragment marks it as a video too.
     if (id && (value.__typename === 'Video' || (value.__typename === undefined && isObject(value.videoDeliveryResponseFragment)))) {
       if (typeof value.owner?.id === 'string') put(mediaOwners, id, value.owner.id);
-      const { files, dash, stream, sharper } = videoFiles(value);
+      const { files, dash, stream, sharper, audio } = videoFiles(value);
       const old = items.get(id);
       // A bare reference to a video ({__typename, id}) carries nothing to save. A stream that
       // offers nothing (no whole copies, not live) doesn't replace one that does.
       const usable = (entry) => Boolean(entry && (entry.live || entry.video.length));
       if (files.length || dash || stream) {
         if (!(old?.kind === 'video' && (old.files.length > files.length || (!files.length && usable(old.stream) && !usable(stream))))) {
-          // An answer with the files but no manifest leaves the sharper copies already found.
-          put(items, id, { kind: 'video', id, files, dash, stream, sharper: sharper ?? (old?.kind === 'video' ? old.sharper : null), ...videoSize(value) });
+          // An answer with the files but no manifest leaves the sharper copies and audio already found.
+          put(items, id, {
+            kind: 'video',
+            id,
+            files,
+            dash,
+            stream,
+            sharper: sharper ?? (old?.kind === 'video' ? old.sharper : null),
+            audio: audio ?? (old?.kind === 'video' ? old.audio : null),
+            ...videoSize(value),
+          });
         }
       }
     } else if (id && value.__typename === 'Photo') {

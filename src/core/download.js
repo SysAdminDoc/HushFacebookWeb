@@ -61,7 +61,7 @@ export function extensionOf(url, fallback) {
   try {
     const parsed = new URL(url);
     const found = parsed.searchParams.get('stp')?.match(/(?:^|_)dst-(jpe?g|png|webp|gif)/i)
-      ?? parsed.pathname.match(/\.(mp4|m4v|webm|jpe?g|png|gif|webp|heic)$/i);
+      ?? parsed.pathname.match(/\.(mp4|m4v|m4a|webm|jpe?g|png|gif|webp|heic)$/i);
     return found ? found[1].toLowerCase().replace('jpeg', 'jpg') : fallback;
   } catch {
     return fallback;

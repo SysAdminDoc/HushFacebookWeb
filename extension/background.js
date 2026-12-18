@@ -28,7 +28,7 @@ const FACEBOOK = ['www.facebook.com', 'web.facebook.com'];
 // l.facebook.com sends you on to any site. And the endings extensionOf in src/core/download.js
 // gives a photo or video's name.
 const SAVABLE = /(^|\.)fbcdn\.net$/;
-const MEDIA_ENDING = /\.(?:mp4|m4v|webm|jpg|png|gif|webp|heic)$/i;
+const MEDIA_ENDING = /\.(?:mp4|m4v|m4a|webm|jpg|png|gif|webp|heic)$/i;
 // The downloads pages are waiting to hear about, by the key each page made up (the pattern is
 // src/core/bridge.js BRIDGE_DOWNLOAD_KEY). Session storage keeps them while Chrome stops and
 // starts this worker, so the page that asked still hears how its download ended.

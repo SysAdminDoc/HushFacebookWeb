@@ -72,7 +72,10 @@ export const MAX_OPENED = 1000;
 const ITEM_PAGE = /^\/marketplace\/item\/(\d{1,32})(?!\d)/;
 
 // How Diagnostics names each reason, in the order they're checked.
-export const REASONS = { shipped: 'ships to you', opened: 'opened before', age: 'older than you picked', price: 'outside the price range', places: 'outside your places', words: 'on the word list', people: 'seller on the people list' };
+export const REASONS = { shipped: 'ships to you', opened: 'opened before', age: 'older than you picked', placeholder: 'placeholder price', price: 'outside the price range', places: 'outside your places', marketplaceWords: 'on the Marketplace list', words: 'on the word list', people: 'seller on the people list' };
+// Common decoy prices sellers enter instead of a real price.
+export const PLACEHOLDER_PRICES = new Set([0, 1, 123, 1234, 12345, 123456, 1234567, 1111, 11111, 111111, 9999, 99999, 999999]);
+export const isPlaceholderPrice = (price) => Number.isFinite(price) && PLACEHOLDER_PRICES.has(price);
 // Older than's choices, in days. 0 hides nothing by age.
 export const AGE_DAYS = [0, 1, 7, 30];
 const DAY = 86400;
@@ -282,17 +285,22 @@ export function priceLimit(value) {
   return !whole.includes(mark) && /^\d+$/.test(fraction) ? asNumber(whole) : NaN;
 }
 
-// The reason a listing goes, one of REASONS' keys, or null. filter holds shipped and opened
-// (booleans), listedBefore (seconds, or null for any age), min and max (numbers or null), places
-// (compilePlaces' list, empty for anywhere), and words, people and showPeople (compiled lists, or
-// null when the lists are off).
+// The reason a listing goes, one of REASONS' keys, or null. filter holds shipped, opened and
+// placeholderPrices (booleans), listedBefore (seconds, or null for any age), min and max (numbers
+// or null), places (compilePlaces' list, empty for anywhere), marketplaceWords (compiled rules
+// for Marketplace alone), and words, people and showPeople (compiled lists, or null when the
+// shared lists are off).
 export function reasonFor(listing, filter) {
   if (filter.shipped && listing.shipped) return 'shipped';
   if (filter.opened && listing.opened) return 'opened';
   if (filter.listedBefore != null && listing.created != null && listing.created < filter.listedBefore) return 'age';
+  if (filter.placeholderPrices && isPlaceholderPrice(listing.price)) return 'placeholder';
   if (listing.price !== null && ((filter.min !== null && listing.price < filter.min) || (filter.max !== null && listing.price > filter.max))) return 'price';
   if (filter.places?.length && listing.place && !filter.places.some((place) => inPlace(place, listing.place))) return 'places';
-  if (!filter.words || (listing.seller && matchingNames(filter.showPeople, [listing.seller]).length)) return null;
+  const alwaysShow = listing.seller && matchingNames(filter.showPeople ?? [], [listing.seller]).length > 0;
+  if (alwaysShow) return null;
+  if (filter.marketplaceWords?.length && firstMatch(filter.marketplaceWords, [listing.title, listing.seller])) return 'marketplaceWords';
+  if (!filter.words) return null;
   if (firstMatch(filter.words, [listing.title, listing.seller])) return 'words';
   if (listing.seller && matchingNames(filter.people, [listing.seller]).length) return 'people';
   return null;
@@ -365,7 +373,9 @@ export default {
       key: 'age', type: 'select', label: 'Hide listings older than', default: 0,
       choices: AGE_DAYS.map((n) => ({ value: n, label: n === 0 ? "Don't hide by age" : n === 1 ? '1 day' : `${n} days` })),
     },
+    { key: 'placeholderPrices', type: 'toggle', label: 'Hide placeholder prices (0, 1, 123, 1,234 and similar)', default: false },
     { key: 'words', type: 'toggle', label: 'Hide listings whose title or seller is on your Hide posts by words lists', default: false },
+    { key: 'marketplaceWords', type: 'text', label: 'Hide Marketplace listings matching these words or sellers (one per line, Marketplace only)', default: '', maxLength: 5000 },
     { key: 'minPrice', type: 'text', lines: 1, label: 'Lowest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
     { key: 'maxPrice', type: 'text', lines: 1, label: 'Highest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
     { key: 'places', type: 'text', label: 'Show only listings from these places. One per line, a city and state like Austin, TX or a state like TX. Leave it empty for anywhere', default: '', maxLength: 2000 },
@@ -375,6 +385,7 @@ export default {
 
   setup({ doc, net, router, settings, storage, diagnostics, enabled, option, toast, actions, now = Date.now }) {
     const words = filterCache();
+    const marketplaceWords = filterCache();
     const names = new Map();
     const compiledNames = (key) => {
       const value = settings.get(`hidePostsByWords.${key}`) ?? '';
@@ -401,16 +412,18 @@ export default {
       return {
         shipped: option('shipped') === true,
         opened: option('opened') === true,
+        placeholderPrices: option('placeholderPrices') === true,
         listedBefore: days ? now() / 1000 - days * DAY : null,
         min,
         max,
         places: compiledPlaces(),
+        marketplaceWords: marketplaceWords(option('marketplaceWords') ?? '').rules,
         words: lists ? words(settings.get('hidePostsByWords.words') ?? '').rules : null,
         people: lists ? compiledNames('people') : [],
         showPeople: lists ? compiledNames('showPeople') : [],
       };
     };
-    const filtering = (current) => current.shipped || current.opened || current.listedBefore !== null || Boolean(current.words) || current.min !== null || current.max !== null || current.places.length > 0;
+    const filtering = (current) => current.shipped || current.opened || current.placeholderPrices || current.listedBefore !== null || Boolean(current.marketplaceWords.length) || Boolean(current.words) || current.min !== null || current.max !== null || current.places.length > 0;
     const opened = () => {
       const all = storage?.get(OPENED_KEY, {});
       return all && typeof all === 'object' && !Array.isArray(all) ? all : {};

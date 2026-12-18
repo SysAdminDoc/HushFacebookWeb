@@ -12,6 +12,14 @@ import { HOLDING } from './keep-speed.js';
 
 export const HOLD_MS = 350;
 export const FAST = 2;
+export const SPEED_CHOICES = [
+  { value: 1.5, label: '1.5x speed' },
+  { value: 2, label: '2x speed (default)' },
+  { value: 2.5, label: '2.5x speed' },
+  { value: 3, label: '3x speed' },
+];
+const ALLOWED_SPEEDS = new Set(SPEED_CHOICES.map(({ value }) => value));
+export const holdRate = (value) => (ALLOWED_SPEEDS.has(Number(value)) ? Number(value) : FAST);
 // Facebook's controls, and the script's own buttons and panel. The page's root carries the same
 // attribute as a running flag, so it's left out.
 const CONTROLS = 'a, button, input, [role="button"], [role="slider"], [role="link"], [role="menu"], [role="dialog"], [data-hushfacebook-web]:not(html)';
@@ -29,9 +37,9 @@ export function reelAt(doc, target, x, y) {
   return null;
 }
 
-export function createHold({ doc, win, enabled, trusted = (event) => event.isTrusted, setTimer = (fn, ms) => win.setTimeout(fn, ms), clearTimer = (id) => win.clearTimeout(id), now = () => Date.now() }) {
+export function createHold({ doc, win, enabled, speed = () => FAST, trusted = (event) => event.isTrusted, setTimer = (fn, ms) => win.setTimeout(fn, ms), clearTimer = (id) => win.clearTimeout(id), now = () => Date.now() }) {
   let pending = null; // { video, source, timer }
-  let held = null; // { video, source, rate }
+  let held = null; // { video, source, rate, fast }
   let swallowUntil = null;
   let holds = 0;
 
@@ -45,9 +53,10 @@ export function createHold({ doc, win, enabled, trusted = (event) => event.isTru
     pending = null;
     if (!counts(press) || press.video.paused) return;
     const { video, source } = press;
-    held = { video, source, rate: video.playbackRate };
+    const fast = holdRate(speed());
+    held = { video, source, rate: video.playbackRate, fast };
     video[HOLDING] = true;
-    video.playbackRate = FAST;
+    video.playbackRate = fast;
     video.addEventListener('loadstart', recheck);
     video.addEventListener('emptied', recheck);
     holds++;
@@ -61,11 +70,11 @@ export function createHold({ doc, win, enabled, trusted = (event) => event.isTru
       pending = null;
     }
     if (!held) return;
-    const { video, rate } = held;
+    const { video, rate, fast } = held;
     held = null;
     video.removeEventListener('loadstart', recheck);
     video.removeEventListener('emptied', recheck);
-    if (video.playbackRate === FAST) video.playbackRate = rate;
+    if (video.playbackRate === fast) video.playbackRate = rate;
     delete video[HOLDING];
     swallowUntil = letGo ? now() + CLICK_GRACE : null;
   }
@@ -108,11 +117,20 @@ export default {
   section: 'controls',
   android: 'Hold a reel for 2x',
   title: 'Hold a reel for 2x',
-  description: 'Press and hold the mouse on a reel and it plays at double speed until you let go. A quick click still works as before.',
+  description: 'Press and hold the mouse on a reel and it plays faster until you let go (2x by default, or pick another speed). A quick click still works as before.',
   default: false,
+  options: [
+    {
+      key: 'speed',
+      type: 'select',
+      label: 'Speed while held',
+      default: FAST,
+      choices: SPEED_CHOICES,
+    },
+  ],
 
-  setup({ doc, win, router, settings, enabled, diagnostics }) {
-    const hold = createHold({ doc, win: win ?? doc.defaultView, enabled });
+  setup({ doc, win, router, settings, enabled, option, diagnostics }) {
+    const hold = createHold({ doc, win: win ?? doc.defaultView, enabled, speed: () => option?.('speed') });
     hold.start();
     settings?.subscribe?.(() => hold.recheck());
     router?.subscribe?.(() => hold.recheck());

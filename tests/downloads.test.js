@@ -55,7 +55,7 @@ test('a video lists its progressive files HD first, and says when it only stream
   assert.deepEqual(videoFiles(failed).files, []);
   assert.deepEqual(videoFiles({ __typename: 'Video', id: '3', playable_url: 'https://v.example.invalid/a.mp4', playable_url_quality_hd: 'https://v.example.invalid/b.mp4' }).files,
     [{ url: 'https://v.example.invalid/b.mp4', quality: 'HD' }, { url: 'https://v.example.invalid/a.mp4', quality: 'SD' }], 'the older fields still count');
-  assert.deepEqual(videoFiles({ __typename: 'Video', id: '4' }), { files: [], dash: false, stream: null, sharper: null });
+  assert.deepEqual(videoFiles({ __typename: 'Video', id: '4' }), { files: [], dash: false, stream: null, sharper: null, audio: null });
 });
 
 // The captured video with a static manifest, its files taken away, or a live one.
@@ -496,7 +496,7 @@ test('Sharpest joins the streamed copy sharper than the HD file, and saves the f
   assert.deepEqual(planSave({ ...found, item: { ...found.item, sharper: null } }, { quality: 'sharpest' }), planSave(found), 'nothing sharper, the HD file');
 
   const offered = [downloadVideos, downloadReels, downloadStories].map((feature) => feature.options.find((option) => option.key === 'quality').choices.map((choice) => choice.value));
-  assert.deepEqual(offered, [['best', 'sd', 'sharpest'], ['best', 'sd', 'sharpest'], ['best', 'sd', 'sharpest']]);
+  assert.deepEqual(offered, [['best', 'sd', 'sharpest', 'audio'], ['best', 'sd', 'sharpest', 'audio'], ['best', 'sd', 'sharpest', 'audio']]);
 });
 
 test('file names lose characters a file system or a reader could trip on', () => {

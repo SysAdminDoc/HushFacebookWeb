@@ -185,6 +185,13 @@ export function planSave(found, { quality = 'best', limit = STREAM_LIMIT } = {})
     const { item } = found;
     if (!item && !found.id) return { error: "Couldn't tell which video this is. Open it from its post and try again." };
     if (!item) return { error: "Facebook hasn't sent this video's file yet. Let it play for a moment, or open it, and try again." };
+    if (quality === 'audio') {
+      if (item.stream?.live) return { error: 'This video is live. Facebook has a file to save once it ends.' };
+      const audio = item.audio ?? item.stream?.audio ?? item.sharper?.audio ?? null;
+      if (!audio?.url) return { error: 'This video has no separate audio track to save.' };
+      const ext = extensionOf(audio.url, 'm4a');
+      return { url: audio.url, name: fileName([found.author, label, item.id, 'audio'], ext === 'mp4' ? 'm4a' : ext), quality: 'audio' };
+    }
     if (quality === 'sharpest' && item.sharper) {
       const pick = pickCopies(item.sharper, { limit });
       if (pick?.video) return joinedPlan(found, label, item, pick);
