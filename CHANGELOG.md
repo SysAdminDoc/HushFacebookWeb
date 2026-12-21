@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* AMOLED black theme now styles Messenger incoming message bubbles (`#121212`) and media borders (`#000000`) to match pure-black surfaces without gray seams.
 * Dismiss signed-out login wall is a new switch under Feed, Facebook's own cards and tips. When browsing public Pages, posts, or Marketplace signed out, it hides Facebook's full-page sign-in dialog and bottom login banner and restores scrolling while leaving signed-in sessions and `/login` untouched.
 * Messages only is a new switch under Opening Facebook. It opens Facebook straight on Messages, redirects Home and logo clicks to `/messages/`, and hides the center top-bar feed tabs while keeping Messenger, Notifications, Menu, and profile controls. Open on a chosen tab now also offers Messages.
 * Network hooks now patch same-origin `about:blank` iframes on DOM insertion and preserve native `Function.prototype.toString` output on wrapped globals so Facebook's anti-adblock checks cannot bypass inline ad pruning.
