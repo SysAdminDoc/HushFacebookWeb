@@ -49,3 +49,18 @@ test('re: lines answer the same backtracking patterns at once, on short texts an
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), 'ok');
 });
+
+test('re: lines with deeply nested groups (300 levels) return a skip error instead of overflowing the stack', () => {
+  const code = `
+    import { compileFilters } from ${JSON.stringify(ENGINE)};
+    const deep = 're:' + '('.repeat(300) + 'a' + ')'.repeat(300);
+    const { rules, errors } = compileFilters(deep);
+    if (rules.length !== 0) throw new Error('expected deeply nested pattern to be rejected');
+    if (errors.length !== 1 || !errors[0].message) throw new Error('expected one error entry');
+    console.log('ok');
+  `;
+  const result = run(code);
+  assert.equal(result.error, undefined, 'RE2JS rejected deep nesting without hanging');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'ok');
+});

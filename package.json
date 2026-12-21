@@ -39,6 +39,6 @@
     "esbuild@0.28.2": true
   },
   "dependencies": {
-    "re2js": "2.11.0"
+    "re2js": "2.12.0"
   }
 }
