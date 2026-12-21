@@ -123,6 +123,7 @@ import hideMenuPromotions from './menu/hide-menu-promotions.js';
 import menuEntry from './menu/menu-entry.js';
 import hideMetaUpsells from './meta/hide-meta-upsells.js';
 import hidePromotions from './meta/hide-promotions.js';
+import dismissLoginWall from './meta/dismiss-login-wall.js';
 import customCss from './appearance/custom-css.js';
 import blockInstantGamesAds from './games/block-ads.js';
 
@@ -132,7 +133,7 @@ export const features = [
   commentOrder, showAllReplies, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, sanitizeLinks, directLinks, shareSheet, copyCleanLink, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
   keepSpeed, keepVolume, holdForSpeed, pictureInPicture, frameStep, keepControls, videoQuality, rememberWatched, hideVideoSuggestions,
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, plainerPages, hideParts, widerFeed, screenshotMode,
-  menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, blockInstantGamesAds,
+  menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, dismissLoginWall, blockInstantGamesAds,
   // In this order: the first to claim a Home load redirects it (opening/start.js).
   marketplaceOnly, messagesOnly, openOnTab, followingFeed, messengerPage,
   // Last, so its rules come after every built-in style.
