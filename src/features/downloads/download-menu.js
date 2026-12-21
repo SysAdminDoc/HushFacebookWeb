@@ -13,6 +13,7 @@ import { DOWNLOAD_ICON } from './button.js';
 import { downloads } from './shared.js';
 
 export const ROW_MARK = 'data-hfw-menu-download';
+export const ROW_ALL_MARK = 'data-hfw-menu-download-all';
 
 // The post's first photo or video that find() can save, leaving out comments and posts inside it.
 export function mediaOf(post, find) {
@@ -45,7 +46,7 @@ export const buildRow = (template, doc) => buildMenuRow(template, doc, { text: t
 
 // find(media) and run(found) are the Download button's own (shared.js), missing() says there's
 // nothing to save any more.
-export function createMenuDownload({ doc, enabled, find, run, missing, log, setTimer }) {
+export function createMenuDownload({ doc, enabled, find, run, findBatch = null, runBatch = null, missing, log, setTimer }) {
   let clicked = 0;
   const row = createPostMenuRow({
     doc, enabled, setTimer,
@@ -69,9 +70,39 @@ export function createMenuDownload({ doc, enabled, find, run, missing, log, setT
       Promise.resolve(run(pick.found, null)).catch((error) => log?.error('The download failed', error));
     },
   });
+  const allRow = findBatch && runBatch
+    ? createPostMenuRow({
+      doc, enabled, setTimer,
+      mark: ROW_ALL_MARK,
+      icon: DOWNLOAD_ICON,
+      top: true,
+      failed: (error) => log?.error("Couldn't add Download to the post menu", error),
+      pick() {
+        const post = openPost(doc, find);
+        const items = post ? findBatch(post) : null;
+        return items?.length >= 2 ? { post, count: items.length } : null;
+      },
+      label: () => t('Save all photos'),
+      run({ post }) {
+        const items = post.isConnected ? findBatch(post) : null;
+        if (!items?.length) {
+          missing?.();
+          return;
+        }
+        clicked++;
+        Promise.resolve(runBatch(items, null)).catch((error) => log?.error('The download failed', error));
+      },
+    })
+    : null;
   return {
-    apply: row.apply,
-    sync: row.sync,
+    apply() {
+      row.apply();
+      allRow?.apply();
+    },
+    sync() {
+      row.sync();
+      allRow?.sync();
+    },
     state: () => ({ added: row.added(), clicked }),
   };
 }
@@ -88,7 +119,11 @@ export default {
     const { doc, settings, enabled, log, diagnostics } = ctx;
     if (!doc) return;
     const shared = downloads(ctx);
-    const entry = createMenuDownload({ doc, enabled, find: shared.find, run: shared.run, missing: shared.missing, log });
+    const entry = createMenuDownload({
+      doc, enabled, find: shared.find, run: shared.run,
+      findBatch: shared.findBatch, runBatch: shared.runBatch,
+      missing: shared.missing, log,
+    });
     whenBodyReady(() => entry.apply(), doc);
     settings?.subscribe(() => entry.apply());
     diagnostics?.add('Post menu downloads', () => {

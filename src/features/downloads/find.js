@@ -168,6 +168,45 @@ export function findMedia(element, { href, index }) {
   return { feature: 'downloadPhotos', kind: 'photo', id: target.id, item: asKind(index?.get(target.id), 'photo'), author, fallback };
 }
 
+const ALBUM_PATH = /(?:\/media\/set(?:\/|$)|\/photos(?:\/|$))/;
+
+// All unique downloadable photos inside a multi-photo post or album page (in DOM order).
+// Comments and nested posts are excluded so only the post's own photos are returned.
+export function findPostPhotos(element, { href, index }) {
+  if (!element || element.nodeType !== 1) return [];
+  const post = element.matches?.(POST) ? element : element.closest?.(POST);
+  let container = post;
+  if (!container) {
+    let path;
+    try {
+      path = new URL(href).pathname;
+    } catch {
+      path = '';
+    }
+    if (ALBUM_PATH.test(path)) container = element.closest?.('[role="main"]') ?? null;
+  }
+  if (!container) return [];
+  const isPost = Boolean(post);
+  const seen = new Set();
+  const photos = [];
+  for (const link of container.querySelectorAll('a[href]')) {
+    const linkHref = link.getAttribute('href');
+    if (COMMENT_LINK.test(linkHref)) continue;
+    const ownerPost = link.closest(POST);
+    if (isPost ? ownerPost !== container : Boolean(ownerPost)) continue;
+    const target = linkTarget(linkHref);
+    if (target?.kind !== 'photo' || seen.has(target.id)) continue;
+    const img = link.querySelector('img');
+    const item = asKind(index?.get(target.id), 'photo');
+    const fallback = img ? imageSource(img) : null;
+    if (!item?.url && !fallback) continue;
+    seen.add(target.id);
+    const author = authorOf(img ?? link) ?? index?.ownerName(target.id) ?? null;
+    photos.push({ feature: 'downloadPhotos', kind: 'photo', id: target.id, item, author, fallback });
+  }
+  return photos;
+}
+
 // A video put together from a picture copy and its sound, or the picture alone when it's silent.
 function joinedPlan(found, label, item, pick) {
   const name = fileName([found.author, label, item.id, `${pick.video.quality}p`], 'mp4');

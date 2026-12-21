@@ -12,7 +12,7 @@ import { extensionOf, fileName, MAX_JOIN_BYTES, saveFile, startSave } from '../s
 import { fetchForSave } from '../src/core/media-fetch.js';
 import { createMediaIndex, MEDIA_MARKERS, photoFile, videoFiles } from '../src/core/media-index.js';
 import { cornerControls, createDownloadButton, mediaAt } from '../src/features/downloads/button.js';
-import { authorOf, findMedia, linkTarget, nearestVideoLink, pageTarget, planSave } from '../src/features/downloads/find.js';
+import { authorOf, findMedia, findPostPhotos, linkTarget, nearestVideoLink, pageTarget, planSave } from '../src/features/downloads/find.js';
 import { downloads } from '../src/features/downloads/shared.js';
 import { setLanguage, t } from '../src/core/i18n.js';
 import downloadPhotos from '../src/features/downloads/download-photos.js';
@@ -1941,4 +1941,96 @@ test('a save whose every try throws something empty fails, and the fetch that fa
     await assert.rejects(startSave({ url: 'https://scontent.xx.fbcdn.net/v/p.jpg', name: 'p.jpg', api, doc: fakeDoc() }).done, (error) => error instanceof Error, `thrown ${String(thrown)}`);
     assert.equal(fetches, 1, `thrown ${String(thrown)}: the fetch ran ${fetches} times`);
   }
+});
+
+test('findPostPhotos collects multi-photo posts and album pages while skipping comments and single-photo posts', () => {
+  const index = createMediaIndex();
+  index.scan({
+    a: photo('100001'),
+    b: photo('100002'),
+    c: photo('100003'),
+  });
+  const multi = page(
+    POST(
+      '<a href="/photo/?fbid=100001"><img class="p1" src="https://cdn.example.invalid/s1.jpg"></a>'
+      + '<a href="/photo/?fbid=100002"><img class="p2" src="https://cdn.example.invalid/s2.jpg"></a>'
+      + '<a href="/photo/?fbid=100001"><img class="dup" src="https://cdn.example.invalid/s1.jpg"></a>'
+      + '<div role="article" aria-label="Comment by Bob"><a href="/photo/?fbid=100003"><img src="https://cdn.example.invalid/c.jpg"></a></div>',
+    ),
+  );
+  const found = findPostPhotos(multi.document.querySelector('img.p1'), { href: multi.location.href, index });
+  assert.deepEqual(found.map((item) => [item.id, item.item?.url]), [
+    ['100001', 'https://cdn.example.invalid/100001-big.jpg'],
+    ['100002', 'https://cdn.example.invalid/100002-big.jpg'],
+  ], 'deduplicates photos and ignores comment photos');
+
+  const single = page(POST('<a href="/photo/?fbid=100001"><img class="only" src="https://cdn.example.invalid/s1.jpg"></a>'));
+  assert.equal(findPostPhotos(single.document.querySelector('img.only'), { href: single.location.href, index }).length, 1);
+
+  const album = page(
+    '<div role="main">'
+    + '<a href="/photo/?fbid=100001&set=a.55"><img class="a1" src="https://cdn.example.invalid/s1.jpg"></a>'
+    + '<a href="/photo/?fbid=100002&set=a.55"><img class="a2" src="https://cdn.example.invalid/s2.jpg"></a>'
+    + '</div>',
+    'https://www.facebook.com/media/set/?set=a.55',
+  );
+  assert.deepEqual(findPostPhotos(album.document.querySelector('img.a1'), { href: album.location.href, index }).map((x) => x.id), ['100001', '100002']);
+});
+
+test('Save all photos downloads sequentially with progress toast and supports cancellation mid-batch', async () => {
+  const win = page(POST(
+    '<a href="/photo/?fbid=200001"><img class="p1" src="https://scontent.xx.fbcdn.net/v/s1.jpg"></a>'
+    + '<a href="/photo/?fbid=200002"><img class="p2" src="https://scontent.xx.fbcdn.net/v/s2.jpg"></a>'
+    + '<a href="/photo/?fbid=200003"><img class="p3" src="https://scontent.xx.fbcdn.net/v/s3.jpg"></a>',
+  ));
+  const savedNames = [];
+  const toasts = [];
+  let cancelAction = null;
+  let shouldCancelAfterFirst = false;
+  const api = {
+    download: ({ name, onload }) => {
+      savedNames.push(name);
+      queueMicrotask(() => {
+        onload?.();
+        if (shouldCancelAfterFirst && savedNames.length === 1) {
+          setTimeout(() => cancelAction?.(), 10);
+        }
+      });
+      return { abort() {} };
+    },
+  };
+  const shared = downloads({
+    win,
+    doc: win.document,
+    net: null,
+    router: null,
+    diagnostics: null,
+    log: { warn() {}, error() {} },
+    toast: (message, options) => {
+      toasts.push({ message, options });
+      if (options?.action?.run) cancelAction = options.action.run;
+      return { dismiss() {} };
+    },
+    api,
+  });
+  shared.add('downloadPhotos', { enabled: () => true });
+  shared.index.scan({ a: photo('200001'), b: photo('200002'), c: photo('200003') });
+
+  const batch = shared.findBatch(win.document.querySelector('img.p1'));
+  assert.equal(batch?.length, 3);
+  const res = await shared.runBatch(batch, null, { paceMs: 0 });
+  assert.deepEqual(res, { saved: 3, failed: 0, cancelled: false });
+  assert.equal(savedNames.length, 3);
+  assert.ok(toasts.some((item) => item.message === 'Saving photo 1 of 3' && item.options?.action?.label === 'Cancel'));
+  assert.equal(toasts.at(-1).message, 'Saved 3 photos.');
+
+  // Cancelling mid-batch stops before remaining photos download.
+  savedNames.length = 0;
+  toasts.length = 0;
+  shouldCancelAfterFirst = true;
+  const cancelled = await shared.runBatch(batch, null, { paceMs: 50 });
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelled.saved, 1);
+  assert.equal(savedNames.length, 1);
+  assert.equal(toasts.at(-1).message, 'Cancelled after saving 1 of 3 photos.');
 });
