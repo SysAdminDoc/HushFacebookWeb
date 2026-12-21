@@ -2,16 +2,26 @@
 // for the chrome APIs and fetch, the way Chrome runs it as a classic script.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { BUNDLE_TARGET } from '../scripts/manifest.mjs';
 import { availableUpdate, UPDATE_KEY, updateStatus } from '../src/core/extension.js';
 import { createMemoryStorage } from '../src/core/storage.js';
 import * as HfwSchema from '../src/core/storage-schema.js';
 import * as HfwWatched from '../src/core/watched.js';
 import * as HfwSeen from '../src/core/seen.js';
 
-const SOURCE = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+const SOURCE = buildSync({
+  entryPoints: [fileURLToPath(new URL('../extension/background.js', import.meta.url))],
+  bundle: true,
+  format: 'iife',
+  target: BUNDLE_TARGET,
+  minify: false,
+  charset: 'utf8',
+  write: false,
+}).outputFiles[0].text;
 const DAY = 24 * 60 * 60 * 1000;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const deferred = () => {
