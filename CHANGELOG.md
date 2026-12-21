@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Export event to .ics is a new switch under Downloads. On Facebook event pages (`/events/<id>`), it adds an Export .ics button that generates and downloads a local RFC 5545 calendar file from Relay or page metadata with a clean event URL and no external requests.
 * Download any photo and Download in post menus now offer Save all photos on multi-photo posts and album pages, downloading each full-resolution photo sequentially with pacing and a cancelable progress toast.
 * Story video seekbar is a new switch under Video, Reels and stories. It shows an accessible scrubbable progress slider with elapsed and total time on video stories without modifying Facebook's React tree or triggering Story auto-advance.
 * Export lists now saves a per-account local Friends snapshot when Load all finishes on your own Friends list (capped at 5,000 friends / 384 KiB, isolated per account and in private browsing, with a Clear friends snapshot action). Running Load all again later compares against the previous snapshot and offers a Save removed (.csv) button for accounts no longer on your list, with zero background polling.
