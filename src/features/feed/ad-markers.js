@@ -73,9 +73,18 @@ const isRecord = (node) => isObject(node) && typeof node.__typename === 'string'
 // The ad data's typename, both spellings: Facebook's misspelled one, sent since about 2026-11-14,
 // and the real one the October captures carried.
 const AD_DATA_TYPENAMES = new Set(['SposnoredDaat', 'SponsoredData']);
-const AD_DATA_TEXT = [...AD_DATA_TYPENAMES].map((name) => `"${name}"`);
+const AD_DATA_TEXT = [...AD_DATA_TYPENAMES, 'lbl_adv_iden'].map((name) => `"${name}"`);
+const isNonEmptyString = (value) => typeof value === 'string' && value.length > 0;
+// A nested object carrying Facebook's ad-data typename or its sponsored advertiser label id
+// (lbl_adv_iden), so a renamed field or rotated typename on a real Relay record still matches
+// without tripping on bare anti-adblock canaries (no __typename on node) or misfiring alongside
+// field-specific rows when Facebook reuses a field on organic stories.
+const isAdDataObject = (value) => isObject(value) && (
+  AD_DATA_TYPENAMES.has(value.__typename)
+  || isNonEmptyString(value.lbl_adv_iden)
+);
 // A record with a field of its own holding ad data, whatever the field is called this week.
-const hasAdData = (node) => isRecord(node) && Object.values(node).some((value) => isObject(value) && AD_DATA_TYPENAMES.has(value.__typename));
+const hasAdData = (node) => isRecord(node) && Object.values(node).some(isAdDataObject);
 
 const LABEL_TYPENAME = 'CometStorySponsoredLabelStrategy';
 const FOLLOW_TYPENAME = 'CometFeedStoryFollowButtonStrategy';
@@ -234,12 +243,21 @@ export function hasAiLabel(story) {
   return shared !== story && isObject(shared) && hasAiLabel(shared);
 }
 
-// Home's right column (live 2026-10-21): viewer.auxColumnUnits.nodes lists its boxes in order,
-// an AdsSideFeedUnit for the Sponsored box (its ads under item_collection.nodes[].rhc_ad) and
-// a FriendingRequestsSideFeedUnit for Friend requests. Without the ad unit in the list Facebook
-// draws the column the way it does for someone it has no ads for.
+// Home's right column (live 2026-10-21; rotated container shapes tracked via AdGuard 2409b8d7
+// on 2026-12-21): viewer.{auxColumnUnits,sdieFede,gutterPanes,sideFeed}.{nodes,paneTiles} lists
+// its boxes in order, an AdsSideFeedUnit (or a renamed unit holding item_collection/ads nodes
+// with sponsored_data.ad_id) for the Sponsored box and a FriendingRequestsSideFeedUnit for
+// Friend requests. Without the ad unit in the list Facebook draws the column the way it does for
+// someone it has no ads for.
 const SIDE_AD_TYPENAME = 'AdsSideFeedUnit';
-const isSideAdUnit = (value) => isObject(value) && value.__typename === SIDE_AD_TYPENAME;
+const SIDE_AD_LISTS = ['item_collection', 'ads'];
+const isSideAdUnit = (value) => isObject(value) && (
+  value.__typename === SIDE_AD_TYPENAME
+  || SIDE_AD_LISTS.some((key) => {
+    const list = value[key]?.nodes;
+    return Array.isArray(list) && list.some((entry) => isObject(entry?.sponsored_data) && isNonEmptyString(entry.sponsored_data.ad_id));
+  })
+);
 // The Friend requests box is drawn from viewer.side_feed.nodes in the same answer (its requests
 // under highlighted_requests), and the column's own list holds a bare one after the ad unit.
 const FRIEND_REQUESTS_TYPENAME = 'FriendingRequestsSideFeedUnit';
@@ -316,6 +334,17 @@ export const AD_MARKERS = [
     match: (edge, node) => isRecord(node) && node.pso_tad_rens != null,
     action: 'drop-node',
   },
+  {
+    id: 'qrz_ctx_seg',
+    feature: 'hideSponsoredPosts',
+    surface: 'news feed',
+    seen: 'not yet on the test account; tracked in AdguardTeam/AdguardFilters 2409b8d7 (2026-12-21) alongside th_dat_spo and pso_tad_rens',
+    text: ['"qrz_ctx_seg":{'],
+    except: REELS,
+    mark: 'ad data',
+    match: (edge, node) => isRecord(node) && node.qrz_ctx_seg != null,
+    action: 'drop-node',
+  },
   // The next rename, before anyone has seen it: any field of the story whose value is ad data.
   {
     id: 'ad data',
@@ -355,11 +384,23 @@ export const AD_MARKERS = [
     feature: 'hideSponsoredPosts',
     surface: "Home's right column (the Sponsored box)",
     seen: '2026-10-21: inline CometRightSideHeaderCardsQuery data on every Home load, the Sponsored box first in viewer.auxColumnUnits.nodes with two ads, Friend requests after it',
-    text: [`"${SIDE_AD_TYPENAME}"`],
+    text: [`"${SIDE_AD_TYPENAME}"`, '"sponsored_data":'],
     kind: 'object',
     match: (value) => Array.isArray(value.nodes) && value.nodes.some(isSideAdUnit),
     action: 'drop-items',
     list: 'nodes',
+    drop: isSideAdUnit,
+  },
+  {
+    id: 'AdsSideFeedPaneTiles',
+    feature: 'hideSponsoredPosts',
+    surface: "Home's right column (rotated paneTiles container)",
+    seen: 'not yet on the test account; tracked in AdguardTeam/AdguardFilters 2409b8d7 (2026-12-21) for rotated right-rail containers (sdieFede, gutterPanes, sideFeed)',
+    text: ['"paneTiles":'],
+    kind: 'object',
+    match: (value) => Array.isArray(value.paneTiles) && value.paneTiles.some(isSideAdUnit),
+    action: 'drop-items',
+    list: 'paneTiles',
     drop: isSideAdUnit,
   },
   {
@@ -431,9 +472,9 @@ export const AD_MARKERS = [
     feature: 'hideSponsoredReels',
     surface: 'Reels and the video viewer (ads between reels)',
     seen: '2026-11-14: 4 of 35 reels on /reel/ were ads with the script off, each a Story in viewer.video_feed_unit_feed carrying sponsored_data; none of 35 with it on, none with Hide sponsored posts off, and 1 of 35 with this switch off. 2026-12-08: still sponsored_data, on 8 of 39 reels',
-    text: ['"sponsored_data":{', '"th_dat_spo":{', '"pso_tad_rens":{', ...AD_DATA_TEXT],
+    text: ['"sponsored_data":{', '"th_dat_spo":{', '"pso_tad_rens":{', '"qrz_ctx_seg":{', ...AD_DATA_TEXT],
     scope: REELS,
-    match: (edge, node) => isRecord(node) && (node.sponsored_data != null || node.th_dat_spo != null || node.pso_tad_rens != null || hasAdData(node)),
+    match: (edge, node) => isRecord(node) && (node.sponsored_data != null || node.th_dat_spo != null || node.pso_tad_rens != null || node.qrz_ctx_seg != null || hasAdData(node)),
     action: 'drop-node',
   },
   // The row comes streamed in with a path of its own (live 2026-11-04: news_feed.edges[2] on two

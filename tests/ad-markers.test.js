@@ -78,14 +78,21 @@ const SAMPLES = {
   th_dat_spo: () => edge2026('ad', {}, { th_dat_spo: { is_demo_ad: false } }),
   // The 2026-12-08 name, with the value's own typename as Facebook spells it.
   pso_tad_rens: () => edge2026('ad', {}, { pso_tad_rens: { __typename: 'SposnoredDaat', ad_id: '1', client_token: 't', lbl_adv_iden: '1' } }),
-  // A name no row knows yet: the value's typename still says what it is.
-  'ad data': () => edge2026('ad', {}, { qrz_ctx_seg: { __typename: 'SposnoredDaat', ad_id: '1' } }),
+  qrz_ctx_seg: () => edge2026('ad', {}, { qrz_ctx_seg: { __typename: 'SposnoredDaat', ad_id: '1', lbl_adv_iden: '1' } }),
+  // A name no row knows yet: the value's typename or ad identifier still says what it is.
+  'ad data': () => edge2026('ad', {}, { rotated_ad_field: { __typename: 'SposnoredDaat', ad_id: '1' } }),
   'sponsored label': labelOnly,
   // Home's right column as captured on 2026-10-21 (tests/fixtures/home-right-column.jsonl).
   AdsSideFeedUnit: () => ({
     nodes: [
       { __typename: 'AdsSideFeedUnit', item_collection: { nodes: [{ rhc_ad: { title: 'Shop', subtitle: 'shop.example' }, sponsored_data: { ad_id: '1' }, id: 'ad-1' }] } },
       { __typename: 'FriendingRequestsSideFeedUnit' },
+    ],
+  }),
+  AdsSideFeedPaneTiles: () => ({
+    paneTiles: [
+      { __typename: 'RotatedSideAdUnit', ads: { nodes: [{ sponsored_data: { ad_id: '2' }, id: 'ad-2' }] } },
+      { __typename: 'BirthdaysSideFeedUnit' },
     ],
   }),
   // The same capture's Friend requests box, under viewer.side_feed.
@@ -480,7 +487,7 @@ test("a row with an except steps aside on that answer only, and inline data isn'
   assert.equal(inScope({ scope: REELS }, inline, reel), false);
   assert.equal(inScope({ scope: FEEDS, except: REELS }, query('FBUnifiedVideoContainerQuery'), null), false);
   const owners = AD_MARKERS.filter((row) => row.except === REELS).map((row) => row.id);
-  assert.deepEqual(owners, ['sponsored_data', 'th_dat_spo', 'pso_tad_rens', 'ad data'], 'the rows reel_ad reads for step aside on its answer');
+  assert.deepEqual(owners, ['sponsored_data', 'th_dat_spo', 'pso_tad_rens', 'qrz_ctx_seg', 'ad data'], 'the rows reel_ad reads for step aside on its answer');
 });
 
 test('an ad between reels is caught under any of its names, and by the typename alone', () => {
@@ -492,9 +499,9 @@ test('an ad between reels is caught under any of its names, and by the typename 
     }
   }
   assert.equal(adMarkerFor(reel('pso_tad_rens', null), rows), null, 'an organic reel carries it empty');
-  assert.equal(adMarkerFor(reel('qrz_ctx_seg', { ad_id: '1' }), rows), null, 'an unknown field without the typename is left alone');
+  assert.equal(adMarkerFor(reel('rotated_ad_field', { ad_id: '1' }), rows), null, 'an unknown field without the typename is left alone');
   const text = markersFor('hideSponsoredReels').text;
-  assert.ok(['"pso_tad_rens":{', '"SposnoredDaat"', '"SponsoredData"'].every((marker) => text.includes(marker)), 'the prefilter lets each through');
+  assert.ok(['"pso_tad_rens":{', '"qrz_ctx_seg":{', '"SposnoredDaat"', '"SponsoredData"', '"lbl_adv_iden"'].every((marker) => text.includes(marker)), 'the prefilter lets each through');
 });
 
 // Home on 2026-12-08: the ad field arrived as pso_tad_rens on all 10 ads in 105 edges and was null
@@ -502,12 +509,14 @@ test('an ad between reels is caught under any of its names, and by the typename 
 test('the renamed ad field and the ad typename drop ads, and leave the empty field on organic posts alone', () => {
   const rows = markersFor('hideSponsoredPosts').rows;
   assert.equal(adMarkerFor(SAMPLES.pso_tad_rens(), rows)?.id, 'pso_tad_rens');
-  assert.equal(adMarkerFor(edge2026('organic', {}, { pso_tad_rens: null }), rows), null);
+  assert.equal(adMarkerFor(SAMPLES.qrz_ctx_seg(), rows)?.id, 'qrz_ctx_seg');
+  assert.equal(adMarkerFor(edge2026('organic', {}, { pso_tad_rens: null, qrz_ctx_seg: null }), rows), null);
   for (const typename of ['SposnoredDaat', 'SponsoredData']) {
-    assert.equal(adMarkerFor(edge2026('ad', {}, { qrz_ctx_seg: { __typename: typename } }), rows)?.id, 'ad data', typename);
+    assert.equal(adMarkerFor(edge2026('ad', {}, { rotated_ad_field: { __typename: typename } }), rows)?.id, 'ad data', typename);
   }
+  assert.equal(adMarkerFor(edge2026('ad', {}, { rotated_ad_field: { __typename: 'RenamedAdInfo', lbl_adv_iden: 'adv-1' } }), rows)?.id, 'ad data', 'lbl_adv_iden on rotated typename');
   // Other parts of an organic story are left alone, typename or not, and so is a bare node.
-  assert.equal(adMarkerFor(edge2026('organic', {}, { qrz_ctx_seg: { __typename: 'Something' } }), rows), null);
+  assert.equal(adMarkerFor(edge2026('organic', {}, { rotated_ad_field: { __typename: 'Something' } }), rows), null);
   assert.equal(adMarkerFor({ node: { s: { __typename: 'SposnoredDaat' } }, cursor: 'c' }, rows), null, 'a bare node is never a record');
 });
 
@@ -752,7 +761,7 @@ test("today's canary comes back whole under every padding key, and with the rena
   for (const feature of new Set(AD_MARKERS.map((row) => row.feature))) net.transformResponses(adRule(feature, () => true));
   const label = 'CometStorySponsoredLabelStrategy';
   const decoys = [DECOY, '{"node":{"s":{"__typename":"SposnoredDaat"}}}', '{"node":{"pso_tad_rens":{"__typename":"SposnoredDaat"}}}'];
-  for (const key of ['zw7qmx', 'k2vq', 'b3']) {
+  for (const key of ['zw7qmx', 'k2vq', 'b3', 'tp4nqvx', 'hv3xkdm', 'qn5zrwx']) {
     for (const decoy of decoys) {
       const texts = [canary2026(key, '', ' ', decoy)];
       for (const field of ['th_dat_spo', 'pso_tad_rens', 'qrz_ctx_seg']) texts.push(canary2026(key, LABEL_PART(field, label), '\t', decoy));
@@ -763,9 +772,23 @@ test("today's canary comes back whole under every padding key, and with the rena
       }
     }
   }
-  // The same parse still takes a real ad under the new name.
-  const page = { data: { viewer: { news_feed: { edges: [edge2026('fine'), SAMPLES.pso_tad_rens(), SAMPLES['ad data']()] } } } };
+  // The same parse still takes real ads under qrz_ctx_seg, rotated typenames with lbl_adv_iden,
+  // and rotated right-rail containers (sdieFede, gutterPanes, sideFeed, paneTiles).
+  const byLbl = edge2026('ad-by-lbl', {}, { zzz_ad_obj: { __typename: 'RenamedAdInfo', lbl_adv_iden: 'abc' } });
+  const page = {
+    data: {
+      viewer: {
+        news_feed: { edges: [edge2026('fine'), SAMPLES.pso_tad_rens(), SAMPLES.qrz_ctx_seg(), SAMPLES['ad data'](), byLbl] },
+        sdieFede: { paneTiles: [{ __typename: 'RotatedUnit', item_collection: { nodes: [{ sponsored_data: { ad_id: '7' } }] } }, { __typename: 'BirthdaysSideFeedUnit' }] },
+        gutterPanes: { paneTiles: [{ __typename: 'AdsSideFeedUnit' }, { __typename: 'EventsSideFeedUnit' }] },
+        sideFeed: { nodes: [{ __typename: 'OtherUnit', ads: { nodes: [{ sponsored_data: { ad_id: '8' } }] } }, { __typename: 'ContactsSideFeedUnit' }] },
+      },
+    },
+  };
   const out = win.JSON.parse(JSON.stringify(page));
-  assert.deepEqual(out.data.viewer.news_feed.edges.map((edge) => edge.node?.id ?? null), ['fine', null, null]);
+  assert.deepEqual(out.data.viewer.news_feed.edges.map((edge) => edge.node?.id ?? null), ['fine', null, null, null, null]);
+  assert.deepEqual(out.data.viewer.sdieFede.paneTiles.map((unit) => unit.__typename), ['BirthdaysSideFeedUnit']);
+  assert.deepEqual(out.data.viewer.gutterPanes.paneTiles.map((unit) => unit.__typename), ['EventsSideFeedUnit']);
+  assert.deepEqual(out.data.viewer.sideFeed.nodes.map((unit) => unit.__typename), ['ContactsSideFeedUnit']);
   net.teardown();
 });
