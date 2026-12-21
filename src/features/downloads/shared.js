@@ -9,10 +9,17 @@ import { startSave } from '../../core/download.js';
 import { gmApi } from '../../core/env.js';
 import { plural, t } from '../../core/i18n.js';
 import { createMediaIndex, MEDIA_MARKERS } from '../../core/media-index.js';
+import { TARGET } from '../../core/target.js';
+
+const IS_EXTENSION = TARGET === 'extension';
 
 const instances = new WeakMap();
 const NOTICE_AFTER = 1500;
 export const BATCH_PACE_MS = 350;
+// Match extension bridge quota (8 downloads per 10s in storage-schema.js) with margin so
+// 9+ photo batches never hit rate-limit errors.
+export const EXTENSION_WINDOW_MS = 10_500;
+export const EXTENSION_WINDOW_LIMIT = 7;
 // An error from another realm (a manager's sandbox, say) fails instanceof, so its tag counts too.
 const isError = (value) => value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
 // A reason that names an address could carry the poster's name, whatever threw it.
@@ -114,7 +121,12 @@ function create({ win, doc, net, router, diagnostics, log, toast, api = gmApi() 
     }
   }
 
-  async function runBatch(items, container, { paceMs = BATCH_PACE_MS } = {}) {
+  async function runBatch(items, container, {
+    paceMs = BATCH_PACE_MS,
+    windowMs = IS_EXTENSION ? EXTENSION_WINDOW_MS : 0,
+    windowLimit = IS_EXTENSION ? EXTENSION_WINDOW_LIMIT : 0,
+    now = () => Date.now(),
+  } = {}) {
     if (batchActive) return { saved: 0, failed: 0, cancelled: false };
     const plans = (Array.isArray(items) ? items : [])
       .map((item) => planSave(item))
@@ -131,6 +143,7 @@ function create({ win, doc, net, router, diagnostics, log, toast, api = gmApi() 
     let paceTimer = null;
     let paceWake = null;
     let notice = null;
+    const sentAt = [];
     const cancel = () => {
       cancelled = true;
       activeSave?.cancel?.();
@@ -141,6 +154,14 @@ function create({ win, doc, net, router, diagnostics, log, toast, api = gmApi() 
       paceWake?.();
       paceWake = null;
     };
+    const waitMs = (ms) => new Promise((resolve) => {
+      paceWake = resolve;
+      paceTimer = setTimeout(() => {
+        paceTimer = null;
+        paceWake = null;
+        resolve();
+      }, ms);
+    });
     const showProgress = (index) => {
       notice?.dismiss?.();
       notice = toast?.(t('Saving photo {current} of {total}', { current: index + 1, total: plans.length }), {
@@ -151,6 +172,18 @@ function create({ win, doc, net, router, diagnostics, log, toast, api = gmApi() 
     try {
       for (let i = 0; i < plans.length; i++) {
         if (cancelled) break;
+        if (windowMs > 0 && windowLimit > 0) {
+          const ts = now();
+          while (sentAt.length && ts - sentAt[0] >= windowMs) sentAt.shift();
+          if (sentAt.length >= windowLimit) {
+            const wait = Math.max(1, windowMs - (ts - sentAt[0]));
+            await waitMs(wait);
+            if (cancelled) break;
+            const after = now();
+            while (sentAt.length && after - sentAt[0] >= windowMs) sentAt.shift();
+          }
+          sentAt.push(now());
+        }
         const plan = plans[i];
         showProgress(i);
         activeSave = startSave({ url: plan.url, name: plan.name, api, doc, win, container });
@@ -175,14 +208,7 @@ function create({ win, doc, net, router, diagnostics, log, toast, api = gmApi() 
           activeSave = null;
         }
         if (!cancelled && i + 1 < plans.length && paceMs > 0) {
-          await new Promise((resolve) => {
-            paceWake = resolve;
-            paceTimer = setTimeout(() => {
-              paceTimer = null;
-              paceWake = null;
-              resolve();
-            }, paceMs);
-          });
+          await waitMs(paceMs);
         }
       }
       if (cancelled) {

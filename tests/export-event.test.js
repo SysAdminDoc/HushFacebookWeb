@@ -69,10 +69,21 @@ test('RFC 5545 escaping, UTC formatting, UTF-8 75-octet line folding, and VEVENT
   assert.match(ics, /DESCRIPTION:Bring laptops\\nSee you there!\r\n/);
   assert.match(ics, /URL:https:\/\/www\.facebook\.com\/events\/123456789\/\r\n/);
 
-  // Missing end defaults to +1 hour; missing start returns null.
+  // Missing end defaults to +1 hour; missing or out-of-range start returns null.
   const noEnd = buildEventIcs({ id: '999999', title: 'Quick Sync', start: Date.UTC(2026, 11, 25, 15, 0, 0) });
   assert.match(noEnd, /DTEND:20261225T160000Z\r\n/);
   assert.equal(buildEventIcs({ id: '999999', title: 'No Date', start: null }), null);
+  assert.equal(buildEventIcs({ id: '999999', title: 'Invalid Date', start: 1e20 }), null);
+
+  // CR/LF injection in URL or id is stripped so no forged VEVENT property can be injected.
+  const injected = buildEventIcs({
+    id: '999999\r\nATTENDEE:mailto:evil@example.com',
+    title: 'Safe Event',
+    start: Date.UTC(2026, 11, 25, 15, 0, 0),
+    url: 'https://www.facebook.com/events/999999/\r\nX-EVIL:1',
+  });
+  assert.doesNotMatch(injected, /\r\nATTENDEE:/);
+  assert.doesNotMatch(injected, /\r\nX-EVIL:/);
 });
 
 test('extracts event metadata from Relay JSON and DOM JSON-LD fallback', () => {
@@ -110,6 +121,24 @@ test('extracts event metadata from Relay JSON and DOM JSON-LD fallback', () => {
   assert.equal(domEvent.title, 'Community Meetup');
   assert.equal(domEvent.start, Date.UTC(2026, 11, 26, 18, 0, 0));
   assert.equal(domEvent.location, 'Library');
+
+  // Stale <head> metadata from Event A is ignored after SPA navigation to Event B.
+  win.document.head.innerHTML = `<meta property="og:url" content="https://www.facebook.com/events/111111/">`
+    + `<meta property="og:title" content="Old Event A">`
+    + `<meta property="og:description" content="Stale description">`
+    + `<script type="application/ld+json">${JSON.stringify({
+      '@type': 'Event',
+      url: 'https://www.facebook.com/events/111111/',
+      name: 'Old Event A',
+      startDate: '2026-12-20T10:00:00Z',
+      location: { name: 'Old Venue' },
+    })}</script>`;
+  win.document.body.innerHTML = '<div role="main"><h1>New Event B</h1><time datetime="2026-12-29T19:00:00Z"></time></div>';
+  const eventB = readEventFromDom(win.document, '222222');
+  assert.equal(eventB.title, 'New Event B');
+  assert.equal(eventB.start, Date.UTC(2026, 11, 29, 19, 0, 0));
+  assert.equal(eventB.location, '');
+  assert.equal(eventB.description, '');
 });
 
 test('mounts floating Export .ics button on /events/<id>, downloads .ics, and unmounts on route exit', async () => {

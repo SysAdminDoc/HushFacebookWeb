@@ -62,11 +62,16 @@ export function clampSeekTime(seconds, duration) {
 export function findStoryVideo(doc) {
   const videos = [...(doc?.querySelectorAll?.('video') ?? [])].filter((video) => video.isConnected);
   if (!videos.length) return null;
+  const view = doc?.defaultView;
+  const vw = view?.innerWidth || 1280;
+  const vh = view?.innerHeight || 720;
   const measured = videos.map((video) => {
-    const rect = video.getBoundingClientRect?.() ?? { width: 0, height: 0 };
-    return { video, rect, area: (rect.width || 0) * (rect.height || 0) };
+    const rect = video.getBoundingClientRect?.() ?? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    const onScreen = rect.width >= MIN_VIDEO_PX && rect.height >= MIN_VIDEO_PX
+      && rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+    return { video, rect, onScreen, area: (rect.width || 0) * (rect.height || 0) };
   });
-  const visible = measured.filter(({ rect }) => rect.width >= MIN_VIDEO_PX && rect.height >= MIN_VIDEO_PX);
+  const visible = measured.filter(({ onScreen }) => onScreen);
   const pool = visible.length ? visible : measured;
   const playing = pool.find(({ video }) => !video.paused && !video.ended && Number.isFinite(video.duration) && video.duration >= MIN_DURATION);
   if (playing) return playing.video;
@@ -172,6 +177,8 @@ export function createStorySeekbar({ doc, win = doc.defaultView, active }) {
       hide();
       return;
     }
+    // Keep the scrubbed video pinned and readout untouched while the user is dragging.
+    if (scrubbing && current?.isConnected) return;
     const video = findStoryVideo(doc);
     if (!video || !Number.isFinite(video.duration) || video.duration < MIN_DURATION) {
       current = null;

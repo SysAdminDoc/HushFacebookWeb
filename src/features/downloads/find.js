@@ -168,7 +168,7 @@ export function findMedia(element, { href, index }) {
   return { feature: 'downloadPhotos', kind: 'photo', id: target.id, item: asKind(index?.get(target.id), 'photo'), author, fallback };
 }
 
-const ALBUM_PATH = /(?:\/media\/set(?:\/|$)|\/photos(?:\/|$))/;
+const ALBUM_PATH = /(?:\/media\/set(?:\/|$)|\/photos(?:\/(?:all|albums|by|of))?\/?$)/;
 
 // All unique downloadable photos inside a multi-photo post or album page (in DOM order).
 // Comments and nested posts are excluded so only the post's own photos are returned.

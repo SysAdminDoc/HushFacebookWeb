@@ -49,6 +49,10 @@ const stripControls = (value) => [...value].filter((ch) => {
   const code = ch.codePointAt(0);
   return code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127);
 }).join('');
+const stripSingleLine = (value) => [...String(value ?? '')].filter((ch) => {
+  const code = ch.codePointAt(0);
+  return code >= 32 && code !== 127;
+}).join('');
 
 export function eventIdFromHref(href) {
   let url;
@@ -122,6 +126,11 @@ export function readEventData(data) {
 export function readEventFromDom(doc, id) {
   const result = { id, title: '', start: null, end: null, location: '', description: '' };
   if (!doc) return result;
+  const ogUrl = doc.querySelector?.('meta[property="og:url"]')?.getAttribute('content') ?? '';
+  const ogId = ogUrl ? eventIdFromHref(ogUrl) : null;
+  // On Facebook's SPA, <head> tags from an earlier event persist after client-side navigation.
+  // Only trust head metadata when og:url matches this event id (or is absent).
+  const headMatches = !ogUrl || ogId === id;
   for (const script of doc.querySelectorAll?.('script[type="application/ld+json"]') ?? []) {
     let parsed;
     try {
@@ -134,6 +143,10 @@ export function readEventFromDom(doc, id) {
       if (!item || typeof item !== 'object') continue;
       const type = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
       if (!type.some((entry) => typeof entry === 'string' && /Event$/i.test(entry))) continue;
+      const itemRef = typeof item.url === 'string' ? item.url : typeof item['@id'] === 'string' ? item['@id'] : '';
+      const itemId = itemRef ? eventIdFromHref(itemRef) : null;
+      if (itemId && itemId !== id) continue;
+      if (!itemId && !headMatches) continue;
       if (!result.title) result.title = cleanText(item.name);
       if (!result.start) result.start = parseEpochMs(item.startDate);
       if (!result.end) result.end = parseEpochMs(item.endDate);
@@ -143,11 +156,11 @@ export function readEventFromDom(doc, id) {
   }
   if (!result.title) {
     const h1 = doc.querySelector?.('[role="main"] h1');
-    const ogTitle = doc.querySelector?.('meta[property="og:title"]')?.getAttribute('content');
-    const rawTitle = cleanText(h1?.textContent) || cleanText(ogTitle) || cleanText(doc.title).replace(/\s*[|\-–]\s*Facebook$/i, '');
-    result.title = rawTitle;
+    const ogTitle = headMatches ? doc.querySelector?.('meta[property="og:title"]')?.getAttribute('content') : '';
+    const pageTitle = headMatches ? cleanText(doc.title).replace(/\s*[|\-–]\s*Facebook$/i, '') : '';
+    result.title = cleanText(h1?.textContent) || cleanText(ogTitle) || pageTitle;
   }
-  if (!result.description) {
+  if (!result.description && headMatches) {
     result.description = cleanText(doc.querySelector?.('meta[property="og:description"]')?.getAttribute('content'));
   }
   if (!result.start) {
@@ -163,6 +176,7 @@ export function readEventFromDom(doc, id) {
 export function formatIcsDate(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
   const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
   const pad = (n) => String(n).padStart(2, '0');
   return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
     + `T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
@@ -203,11 +217,16 @@ export function foldIcsLine(line) {
 }
 
 export function buildEventIcs(event, { now = () => new Date() } = {}) {
-  if (!event?.id || !Number.isFinite(event.start) || event.start <= 0) return null;
+  const safeId = stripSingleLine(event?.id ?? '').replace(/[^A-Za-z0-9._-]/g, '');
+  if (!safeId || !Number.isFinite(event.start) || event.start <= 0) return null;
   const start = event.start;
   const end = Number.isFinite(event.end) && event.end > start ? event.end : start + DEFAULT_DURATION_MS;
-  const summary = cleanText(event.title) || `Facebook Event ${event.id}`;
-  const url = event.url || eventCanonicalUrl(event.id);
+  const dtStart = formatIcsDate(start);
+  const dtEnd = formatIcsDate(end);
+  const dtStamp = formatIcsDate(now().getTime()) || dtStart;
+  if (!dtStart || !dtEnd) return null;
+  const summary = cleanText(event.title) || `Facebook Event ${safeId}`;
+  const url = stripSingleLine(event.url || eventCanonicalUrl(safeId));
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -215,15 +234,15 @@ export function buildEventIcs(event, { now = () => new Date() } = {}) {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `UID:facebook-event-${event.id}@hushfacebook-web`,
-    `DTSTAMP:${formatIcsDate(now().getTime())}`,
-    `DTSTART:${formatIcsDate(start)}`,
-    `DTEND:${formatIcsDate(end)}`,
+    `UID:facebook-event-${safeId}@hushfacebook-web`,
+    `DTSTAMP:${dtStamp}`,
+    `DTSTART:${dtStart}`,
+    `DTEND:${dtEnd}`,
     `SUMMARY:${escapeIcsText(summary)}`,
   ];
   if (cleanText(event.location)) lines.push(`LOCATION:${escapeIcsText(event.location)}`);
   if (cleanText(event.description)) lines.push(`DESCRIPTION:${escapeIcsText(event.description)}`);
-  lines.push(`URL:${stripControls(url)}`);
+  lines.push(`URL:${url}`);
   lines.push('END:VEVENT');
   lines.push('END:VCALENDAR');
   return `${lines.map(foldIcsLine).join('\r\n')}\r\n`;

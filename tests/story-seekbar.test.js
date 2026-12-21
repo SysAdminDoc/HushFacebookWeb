@@ -29,7 +29,11 @@ function fakeVideo(doc, { duration = 20, currentTime = 0, paused = false } = {})
   });
   Object.defineProperty(video, 'paused', { configurable: true, get: () => _paused });
   Object.defineProperty(video, 'ended', { configurable: true, get: () => false });
-  video.pause = () => { _paused = true; pauses++; };
+  video.pause = () => {
+    _paused = true;
+    pauses++;
+    video.dispatchEvent(new (doc.defaultView?.Event ?? Event)('pause'));
+  };
   video.play = () => { _paused = false; plays++; return Promise.resolve(); };
   video.getBoundingClientRect = () => ({ left: 400, top: 40, right: 820, bottom: 700, width: 420, height: 660 });
   return { video, stats: () => ({ pauses, plays, time: _time, paused: _paused }) };
@@ -136,4 +140,27 @@ test('follows route exit via setup() and follows Facebook light/dark theme', asy
   for (const fn of routeListeners) fn();
   assert.equal(findStoryVideo(doc), null);
   assert.equal(doc.querySelector('[data-hushfacebook-web="story-seekbar"]'), null, 'not mounted on photo-only story');
+});
+
+test('scrubbing keeps the active video pinned even when pause fires with an earlier preloaded video in the DOM', () => {
+  const win = testWindow('https://www.facebook.com/stories/123/abc/');
+  windows.push(win);
+  const doc = win.document;
+  const preload = fakeVideo(doc, { duration: 18, currentTime: 0, paused: true });
+  // Preloaded card sits off-screen to the left, before the active card in DOM order.
+  preload.video.getBoundingClientRect = () => ({ left: -500, top: 40, right: -80, bottom: 700, width: 420, height: 660 });
+  const active = fakeVideo(doc, { duration: 30, currentTime: 5, paused: false });
+  doc.body.append(preload.video, active.video);
+
+  const bar = createStorySeekbar({ doc, win, active: () => true });
+  bar.start();
+  assert.equal(findStoryVideo(doc), active.video);
+
+  // Dragging pauses active video (which fires a real 'pause' event) and scrubs to 12s.
+  bar.drag(12);
+  assert.equal(active.stats().time, 12, 'active video received the seek');
+  assert.equal(active.stats().plays, 1, 'active video resumed after drag');
+  assert.equal(preload.stats().time, 0, 'preloaded video was untouched');
+  assert.equal(preload.stats().plays, 0, 'preloaded video was never played');
+  bar.stop();
 });

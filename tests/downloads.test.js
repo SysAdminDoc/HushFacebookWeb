@@ -1975,6 +1975,17 @@ test('findPostPhotos collects multi-photo posts and album pages while skipping c
     'https://www.facebook.com/media/set/?set=a.55',
   );
   assert.deepEqual(findPostPhotos(album.document.querySelector('img.a1'), { href: album.location.href, index }).map((x) => x.id), ['100001', '100002']);
+
+  // Single-photo viewer permalink (/page/photos/<set>/<id>/) must NOT trigger album batching.
+  const singleViewer = page(
+    '<div role="main">'
+    + '<img class="hero" src="https://cdn.example.invalid/hero.jpg">'
+    + '<a href="/photo/?fbid=100001"><img src="https://cdn.example.invalid/s1.jpg"></a>'
+    + '<a href="/photo/?fbid=100002"><img src="https://cdn.example.invalid/s2.jpg"></a>'
+    + '</div>',
+    'https://www.facebook.com/nasa/photos/a.55/100001/',
+  );
+  assert.deepEqual(findPostPhotos(singleViewer.document.querySelector('img.hero'), { href: singleViewer.location.href, index }), []);
 });
 
 test('Save all photos downloads sequentially with progress toast and supports cancellation mid-batch', async () => {
@@ -2033,4 +2044,22 @@ test('Save all photos downloads sequentially with progress toast and supports ca
   assert.equal(cancelled.saved, 1);
   assert.equal(savedNames.length, 1);
   assert.equal(toasts.at(-1).message, 'Cancelled after saving 1 of 3 photos.');
+
+  // Sliding window throttles batches exceeding windowLimit so extension 8/10s quota is respected.
+  savedNames.length = 0;
+  shouldCancelAfterFirst = false;
+  const startTimes = [];
+  const t0 = Date.now();
+  const windowed = await shared.runBatch(batch, null, {
+    paceMs: 0,
+    windowLimit: 2,
+    windowMs: 35,
+    now: () => {
+      const elapsed = Date.now() - t0;
+      startTimes.push(elapsed);
+      return t0 + elapsed;
+    },
+  });
+  assert.equal(windowed.saved, 3);
+  assert.ok(startTimes.at(-1) >= 25, `3rd photo waited for sliding window (${startTimes.at(-1)}ms)`);
 });
