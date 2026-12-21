@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Network hooks now patch same-origin `about:blank` iframes on DOM insertion and preserve native `Function.prototype.toString` output on wrapped globals so Facebook's anti-adblock checks cannot bypass inline ad pruning.
 * Hide sponsored posts and Hide sponsored reels recognize `qrz_ctx_seg`, `lbl_adv_iden` on rotated ad-data types, and rotated right-column Sponsored containers (`paneTiles`, `item_collection`/`ads` nodes across `sdieFede`, `gutterPanes`, and `sideFeed`).
 * **Tooling:** `re2js` updated to 2.12.0, bounding nested regular-expression group depth in `re:` filter lines.
 * **Tooling:** The build packs translation catalogs into one shared English phrase list with per-locale arrays, omits the browser-extension bridge from the userscript bundle, and fails if `dist/hushfacebook-web.user.js` grows past 1.85 MB (staying under Greasy Fork's 2 MB limit).

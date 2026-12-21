@@ -520,3 +520,130 @@ test('rewriteFetchResponse skips null-body statuses and releases reader lock on 
   assert.equal(fallback.body.locked, false, 'fallback response body is unlocked');
   assert.equal(await fallback.text(), '{"a":1}');
 });
+
+test('Function.prototype.toString reports native strings for patched globals and rolls back on install failure', () => {
+  const origParse = JSON.parse;
+  const origToString = Function.prototype.toString;
+  const FakeFunction = { prototype: { toString: origToString } };
+  const { win } = fakeWindow();
+  win.Function = FakeFunction;
+  win.JSON = { parse: origParse, stringify: JSON.stringify };
+
+  const net = installNetworkHooks({ win, log: quietLog() });
+  assert.notEqual(win.JSON.parse, origParse);
+  assert.equal(FakeFunction.prototype.toString.call(win.JSON.parse), origToString.call(origParse));
+  assert.equal(FakeFunction.prototype.toString.call(FakeFunction.prototype.toString), origToString.call(origToString));
+  // Unpatched user functions still return their own source string.
+  function userFn() { return 42; }
+  assert.equal(FakeFunction.prototype.toString.call(userFn), origToString.call(userFn));
+  net.teardown();
+
+  // Rollback restores Function.prototype.toString and Node/Element prototypes when a later hook refuses.
+  const protoToString = origToString;
+  const FailFunction = { prototype: { toString: protoToString } };
+  const NodeProto = { appendChild(n) { return n; }, insertBefore(n) { return n; }, replaceChild(n) { return n; } };
+  const origAppend = NodeProto.appendChild;
+  const { win: badWin } = fakeWindow();
+  badWin.Function = FailFunction;
+  badWin.Node = { prototype: NodeProto };
+  Object.defineProperty(badWin, Symbol.for('hushfacebook-web.net'), { value: null, configurable: false });
+  assert.throws(() => installNetworkHooks({ win: badWin, log: quietLog() }));
+  assert.equal(FailFunction.prototype.toString, protoToString, 'Function.prototype.toString rolled back');
+  assert.equal(NodeProto.appendChild, origAppend, 'Node.prototype.appendChild rolled back');
+});
+
+test('about:blank iframes appended to the DOM get JSON.parse and Function.prototype.toString patched, while external iframes are untouched', () => {
+  const origToString = Function.prototype.toString;
+  const FakeFunction = { prototype: { toString: origToString } };
+  const NodeProto = {
+    appendChild(child) { return child; },
+    insertBefore(child) { return child; },
+    replaceChild(child) { return child; },
+  };
+  const ElementProto = {
+    append() {},
+    prepend() {},
+    before() {},
+    after() {},
+    replaceWith() {},
+    replaceChildren() {},
+    insertAdjacentElement(_pos, el) { return el; },
+  };
+  const { win } = fakeWindow();
+  win.Function = FakeFunction;
+  win.Node = { prototype: NodeProto };
+  win.Element = { prototype: ElementProto };
+
+  const net = installNetworkHooks({ win, log: quietLog() });
+  net.transformResponses({
+    id: 'strip-ad',
+    enabled: () => true,
+    markers: ['"SPONSORED"'],
+    match: () => true,
+    transform(doc) {
+      if (doc.category === 'SPONSORED') {
+        delete doc.ad;
+        return true;
+      }
+      return false;
+    },
+  });
+
+  const makeIframe = (src) => {
+    const frameOrigParse = JSON.parse;
+    const frameToString = function frameNativeToString() { return origToString.apply(this, arguments); };
+    const contentWindow = {
+      JSON: { parse: frameOrigParse },
+      Function: { prototype: { toString: frameToString } },
+    };
+    return {
+      nodeType: 1,
+      tagName: 'IFRAME',
+      src,
+      getAttribute: (name) => (name === 'src' ? src : null),
+      contentWindow,
+      frameOrigParse,
+    };
+  };
+
+  // Blank iframe via appendChild
+  const blank = makeIframe('');
+  NodeProto.appendChild.call({}, blank);
+  assert.notEqual(blank.contentWindow.JSON.parse, blank.frameOrigParse);
+  assert.deepEqual(blank.contentWindow.JSON.parse('{"category":"SPONSORED","ad":1,"ok":true}'), { category: 'SPONSORED', ok: true });
+  assert.equal(blank.contentWindow.Function.prototype.toString.call(blank.contentWindow.JSON.parse), origToString.call(blank.frameOrigParse));
+
+  // about:blank iframe via Element.prototype.append (case/whitespace variant + non-enumerable check)
+  const aboutBlank = makeIframe(' ABOUT:BLANK ');
+  Object.defineProperty(aboutBlank.contentWindow.JSON, 'parse', { value: aboutBlank.frameOrigParse, configurable: true, writable: true, enumerable: false });
+  ElementProto.append.call({}, aboutBlank);
+  assert.deepEqual(aboutBlank.contentWindow.JSON.parse('{"category":"SPONSORED","ad":2}'), { category: 'SPONSORED' });
+  assert.equal(Object.getOwnPropertyDescriptor(aboutBlank.contentWindow.JSON, 'parse')?.enumerable, false);
+
+  // Wrapper element containing a detached blank iframe inserted via appendChild
+  const nestedFrame = makeIframe(' ');
+  const wrapper = {
+    nodeType: 1,
+    tagName: 'DIV',
+    firstElementChild: nestedFrame,
+    getElementsByTagName: (tag) => (tag === 'iframe' ? [nestedFrame] : []),
+  };
+  NodeProto.appendChild.call({}, wrapper);
+  assert.deepEqual(nestedFrame.contentWindow.JSON.parse('{"category":"SPONSORED","ad":3}'), { category: 'SPONSORED' });
+
+  // External-src iframe is left alone
+  const external = makeIframe('https://example.com/frame');
+  NodeProto.appendChild.call({}, external);
+  assert.equal(external.contentWindow.JSON.parse, external.frameOrigParse);
+
+  // Cross-origin iframe whose contentWindow throws does not crash appendChild
+  const crossOrigin = {
+    nodeType: 1,
+    tagName: 'IFRAME',
+    src: 'about:blank',
+    getAttribute: () => 'about:blank',
+    get contentWindow() { throw new Error('SecurityError'); },
+  };
+  assert.equal(NodeProto.appendChild.call({}, crossOrigin), crossOrigin);
+  net.teardown();
+});

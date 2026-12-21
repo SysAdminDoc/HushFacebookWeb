@@ -206,13 +206,18 @@ export function installNetworkHooks({ win, log, startup }) {
   });
 
   const startupGate = createStartupGate(win, startup, log);
-  const patch = installationPatches();
+  const nativeStrings = new WeakMap();
+  const origToString = win.Function?.prototype?.toString ?? Function.prototype.toString;
+  const patch = installationPatches({ nativeStrings, origToString });
+  const jsonParseCtx = { active, responseRules, onError, handled };
   let sockets;
   try {
     patchFetch(win, { blockingRule, startupRule, startupGate, fakeAnswer, active, responseRules, lineStream, log, patch });
     patchXhr(win, { describeRequest, blockingRule, startupRule, startupGate, fakeAnswer, active, responseRules, lineStream, log, patch });
     patchBeacon(win, { blockingRule, startupRule, startupGate, fakeAnswer, patch });
-    patchJsonParse(win, { active, responseRules, onError, handled, patch });
+    patchJsonParse(win, { ...jsonParseCtx, patch });
+    patchBlankIframes(win, { ...jsonParseCtx, nativeStrings, origToString, patch });
+    patchFunctionToString(win, { nativeStrings, origToString, patch });
     sockets = patchWebSocket(win, { log, startup: startupGate, replace: patch.set });
   } catch (error) {
     try { startupGate.close(); } finally { patch.rollback(); }
@@ -253,10 +258,28 @@ export function installNetworkHooks({ win, log, startup }) {
 
 // Every installation write records its own descriptor. If a later hook is refused, restore
 // these writes in reverse order, leaving inherited properties and earlier wrappers intact.
-function installationPatches() {
+function installationPatches({ nativeStrings, origToString } = {}) {
   const writes = [];
+  const recordMask = (replacement, previous) => {
+    if (!nativeStrings || typeof replacement !== 'function' || typeof previous !== 'function') return;
+    try {
+      const text = nativeStrings.get(previous) ?? Reflect.apply(origToString, previous, []);
+      nativeStrings.set(replacement, text);
+    } catch { /* Non-function or cross-realm callable: leave unmasked. */ }
+  };
   const define = (object, key, descriptor) => {
     const previous = Object.getOwnPropertyDescriptor(object, key);
+    if (nativeStrings) {
+      if ('value' in descriptor && typeof descriptor.value === 'function') {
+        let prevFn = previous && 'value' in previous ? previous.value : undefined;
+        if (prevFn === undefined) {
+          try { prevFn = object[key]; } catch { prevFn = undefined; }
+        }
+        recordMask(descriptor.value, prevFn);
+      }
+      if (typeof descriptor.get === 'function') recordMask(descriptor.get, previous?.get);
+      if (typeof descriptor.set === 'function') recordMask(descriptor.set, previous?.set);
+    }
     Object.defineProperty(object, key, { ...descriptor, configurable: previous?.configurable === false ? false : true });
     writes.push({ object, key, previous, installed: Object.getOwnPropertyDescriptor(object, key) });
   };
@@ -451,15 +474,8 @@ function keepResponseFacts(win, response, facts) {
   return response;
 }
 
-// Facebook calls JSON.parse constantly, so only the rules that are on for inline JSON get the
-// marker check (a substring search), and most calls return untouched. A call with a reviver is left alone:
-// the reviver has already seen every value as it was built, and editing after it would hand
-// back what it never saw.
-function patchJsonParse(win, { active, responseRules, onError, handled, patch }) {
-  const json = win.JSON;
-  const parse = json?.parse;
-  if (typeof parse !== 'function') return;
-  patch.set(json, 'parse', function (text, reviver) {
+function wrapJsonParse(parse, { active, responseRules, onError, handled }) {
+  return function parseJson(text, reviver) {
     const result = parse.apply(this, arguments);
     if (typeof reviver === 'function') return result;
     if (typeof text !== 'string' || result === null || typeof result !== 'object') return result;
@@ -478,7 +494,145 @@ function patchJsonParse(win, { active, responseRules, onError, handled, patch })
     const accepted = applyRules(result, rules, INLINE_JSON, onError) === FAILED ? parse.apply(this, arguments) : result;
     observeRules(accepted, rules, INLINE_JSON, onError);
     return accepted;
+  };
+}
+
+// Facebook calls JSON.parse constantly, so only the rules that are on for inline JSON get the
+// marker check (a substring search), and most calls return untouched. A call with a reviver is left alone:
+// the reviver has already seen every value as it was built, and editing after it would hand
+// back what it never saw.
+function patchJsonParse(win, { active, responseRules, onError, handled, patch }) {
+  const json = win.JSON;
+  const parse = json?.parse;
+  if (typeof parse !== 'function') return;
+  patch.set(json, 'parse', wrapJsonParse(parse, { active, responseRules, onError, handled }));
+}
+
+// Facebook's anti-adblock checks Function.prototype.toString on hooked globals. Any wrapper
+// installed through patch.set reports the original native function's source string.
+function patchFunctionToString(win, { nativeStrings, origToString, patch }) {
+  const proto = win.Function?.prototype;
+  const original = proto?.toString;
+  if (typeof original !== 'function') return;
+  const wrapped = function toString() {
+    if (nativeStrings.has(this)) return nativeStrings.get(this);
+    return Reflect.apply(original, this, arguments);
+  };
+  try {
+    nativeStrings.set(wrapped, nativeStrings.get(original) ?? Reflect.apply(origToString, original, []));
+  } catch { /* Best effort. */ }
+  patch.set(proto, 'toString', wrapped);
+}
+
+const NODE_INSERT_METHODS = ['appendChild', 'insertBefore', 'replaceChild'];
+const ELEMENT_INSERT_METHODS = ['append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren', 'insertAdjacentElement'];
+const RANGE_INSERT_METHODS = ['insertNode'];
+
+function isBlankIframe(win, node) {
+  if (!node || typeof node !== 'object') return false;
+  const isFrame = (typeof win.HTMLIFrameElement === 'function' && node instanceof win.HTMLIFrameElement)
+    || (node.nodeType === 1 && String(node.tagName).toUpperCase() === 'IFRAME');
+  if (!isFrame) return false;
+  try {
+    const src = node.getAttribute?.('src') ?? node.src ?? '';
+    const trimmed = String(src).trim().toLowerCase();
+    return (trimmed === '' || trimmed.startsWith('about:blank')) && Boolean(node.contentWindow);
+  } catch {
+    return false;
+  }
+}
+
+function collectFrames(win, values) {
+  const frames = [];
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.nodeType === 1) {
+      if (String(node.tagName).toUpperCase() === 'IFRAME') {
+        frames.push(node);
+        return;
+      }
+      if (node.firstElementChild) {
+        if (typeof node.getElementsByTagName === 'function') {
+          for (const frame of node.getElementsByTagName('iframe')) frames.push(frame);
+          return;
+        }
+        if (typeof node.querySelectorAll === 'function') {
+          for (const frame of node.querySelectorAll('iframe')) frames.push(frame);
+          return;
+        }
+      }
+    }
+    if (node.nodeType === 11) {
+      if (typeof node.querySelectorAll === 'function') {
+        for (const frame of node.querySelectorAll('iframe')) frames.push(frame);
+        return;
+      }
+      if (node.childNodes) for (const child of node.childNodes) visit(child);
+    }
+  };
+  for (const value of values) visit(value);
+  return frames;
+}
+
+function defineFrameProp(object, key, value) {
+  const prev = Object.getOwnPropertyDescriptor(object, key);
+  Object.defineProperty(object, key, {
+    value,
+    configurable: prev?.configurable ?? true,
+    writable: prev && 'writable' in prev ? prev.writable : true,
+    enumerable: prev?.enumerable ?? false,
   });
+}
+
+// Facebook's anti-adblock appends an about:blank iframe to pull an unhooked contentWindow.JSON.parse.
+// Patch same-origin blank iframes on insertion so their JSON.parse and Function.prototype.toString
+// match the main window. Cross-origin iframes fail quietly inside try/catch.
+function patchBlankIframes(win, { active, responseRules, onError, handled, nativeStrings, origToString, patch }) {
+  const patchedRealms = new WeakSet();
+  const patchRealm = (frameWin) => {
+    if (!frameWin || patchedRealms.has(frameWin)) return;
+    patchedRealms.add(frameWin);
+    try {
+      const json = frameWin.JSON;
+      if (typeof json?.parse === 'function') {
+        const original = json.parse;
+        const wrapped = wrapJsonParse(original, { active, responseRules, onError, handled });
+        try {
+          nativeStrings.set(wrapped, Reflect.apply(frameWin.Function?.prototype?.toString ?? origToString, original, []));
+        } catch { /* Best effort. */ }
+        defineFrameProp(json, 'parse', wrapped);
+      }
+      const frameToString = frameWin.Function?.prototype?.toString;
+      if (typeof frameToString === 'function' && frameToString !== win.Function?.prototype?.toString) {
+        const wrappedToString = function toString() {
+          if (nativeStrings.has(this)) return nativeStrings.get(this);
+          return Reflect.apply(frameToString, this, arguments);
+        };
+        try {
+          nativeStrings.set(wrappedToString, Reflect.apply(frameToString, frameToString, []));
+        } catch { /* Best effort. */ }
+        defineFrameProp(frameWin.Function.prototype, 'toString', wrappedToString);
+      }
+    } catch { /* Cross-origin or locked realm: leave alone. */ }
+  };
+
+  const wrapMethod = (proto, name) => {
+    const original = proto?.[name];
+    if (typeof original !== 'function') return;
+    patch.set(proto, name, function insertHook() {
+      const candidates = collectFrames(win, arguments);
+      const result = Reflect.apply(original, this, arguments);
+      try {
+        if (isBlankIframe(win, result)) patchRealm(result.contentWindow);
+        for (const frame of candidates) if (isBlankIframe(win, frame)) patchRealm(frame.contentWindow);
+      } catch { /* Never break page DOM mutations. */ }
+      return result;
+    });
+  };
+
+  for (const name of NODE_INSERT_METHODS) wrapMethod(win.Node?.prototype, name);
+  for (const name of ELEMENT_INSERT_METHODS) wrapMethod(win.Element?.prototype, name);
+  for (const name of RANGE_INSERT_METHODS) wrapMethod(win.Range?.prototype, name);
 }
 
 // The last lines of fetch and XHR answers that rules looked at, with the rules that did.
