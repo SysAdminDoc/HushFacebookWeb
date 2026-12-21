@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import { english, language, LANGUAGES, plural, pluralForm, setLanguage, t } from '../src/core/i18n.js';
+import { CATALOGS, unpackCatalogs } from '../src/core/i18n-catalogs.js';
+import { assertUserscriptBudget, packCatalogs, renderPackedCatalogsModule, tabIndent } from '../scripts/lib/i18n-pack.mjs';
 
 afterEach(() => setLanguage('en'));
 
@@ -257,4 +259,48 @@ test('right to left mirrors the panel and leaves the English readable', () => {
   setLanguage('rtl-test');
   assert.equal(language().dir, 'rtl');
   assert.equal(t('Changed {count} settings', { count: 2 }), 'Changed 2 settings');
+});
+
+test('packed translation catalogs round-trip every phrase and plural form without long lines', async () => {
+  const { plainKeys, packed } = packCatalogs(template, CATALOGS);
+  const unpacked = unpackCatalogs(plainKeys, packed);
+  for (const locale of Object.keys(CATALOGS)) {
+    assert.deepEqual({ ...unpacked[locale] }, CATALOGS[locale], locale);
+  }
+  const source = renderPackedCatalogsModule(template, CATALOGS);
+  assert.equal(source.split('\n').some((line) => line.length > 5000), false);
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`);
+  for (const locale of Object.keys(CATALOGS)) {
+    assert.deepEqual({ ...mod.CATALOGS[locale] }, CATALOGS[locale], `module ${locale}`);
+  }
+});
+
+test('packed translation catalogs preserve embedded newlines, empty strings, missing keys, empty templates, and __proto__', async () => {
+  const trickyTemplate = JSON.parse('{"Line1\\nLine2":"Line1\\nLine2","Empty":"","Missing":"Missing","Slash":"a\\\\b `${x}`","__proto__":"proto","{n} items":{"one":"{n} item","other":"{n} items"}}');
+  const trickyLocale = JSON.parse('{"Line1\\nLine2":"Строка1\\nСтрока2\\n","Empty":"","Slash":"x\\\\y `${z}`","__proto__":"прото","{n} items":{"one":"{n}","other":"{n}s"}}');
+  const source = renderPackedCatalogsModule(trickyTemplate, { test: trickyLocale });
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`);
+  const out = mod.CATALOGS.test;
+  assert.equal(out['Line1\nLine2'], 'Строка1\nСтрока2\n');
+  assert.equal(out.Empty, '');
+  assert.equal(Object.hasOwn(out, 'Missing'), false);
+  assert.equal(out.Slash, 'x\\y `${z}`');
+  assert.equal(Object.getOwnPropertyDescriptor(out, '__proto__')?.value, 'прото');
+  assert.deepEqual(out['{n} items'], { one: '{n}', other: '{n}s' });
+
+  const pluralOnly = renderPackedCatalogsModule({ '{n} items': { one: '1', other: 'n' } }, { test: { '{n} items': { other: 'n' } } });
+  const pluralMod = await import(`data:text/javascript;base64,${Buffer.from(pluralOnly, 'utf8').toString('base64')}`);
+  assert.deepEqual(Object.keys(pluralMod.CATALOGS.test), ['{n} items']);
+});
+
+test('tabIndent shrinks code indentation while preserving tagged templates, block comments, and await regexes', () => {
+  const input = 'async function demo() {\n  /*\n    block comment\n  */\n  const a = await /`/;\n  const s = String.raw`\\xZZ\\n\n    keep spaces`;\n    return [a, s];\n}\n';
+  const expected = 'async function demo() {\n\t/*\n    block comment\n  */\n\tconst a = await /`/;\n\tconst s = String.raw`\\xZZ\\n\n    keep spaces`;\n\t\treturn [a, s];\n}\n';
+  assert.equal(tabIndent(input), expected);
+});
+
+test('assertUserscriptBudget rejects bundles over the byte ceiling', () => {
+  assert.equal(assertUserscriptBudget('abc', 3), 3);
+  assert.throws(() => assertUserscriptBudget('abcd', 3), /exceeding the 3-byte/);
+  assert.throws(() => assertUserscriptBudget('éé', 3), /4 bytes UTF-8/);
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **Tooling:** The build packs translation catalogs into one shared English phrase list with per-locale arrays, omits the browser-extension bridge from the userscript bundle, and fails if `dist/hushfacebook-web.user.js` grows past 1.85 MB (staying under Greasy Fork's 2 MB limit).
+
 ## v0.0.69 (2026-12-18)
 
 This release carries every change since 0.0.64, so 0.0.65 through 0.0.69. The new parts are audio-only saves, Copy clean link in post menus, Stop reels from looping and Highlight posts by words or people. Most of the rest makes the script do less work while its switches are off, along with fixes across the settings panel and the browser extension.

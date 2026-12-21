@@ -6,6 +6,8 @@
 import { build } from 'esbuild';
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { LOCALE_FILES } from '../src/core/i18n-catalogs.js';
+import { assertUserscriptBudget, renderPackedCatalogsModule, tabIndent } from './lib/i18n-pack.mjs';
 import { EXTENSION_ZIP } from './lib/release.mjs';
 import { BUNDLE_TARGET, extensionManifest } from './manifest.mjs';
 import { fileName, renderMetaBlock } from './meta.mjs';
@@ -17,35 +19,88 @@ const unpacked = new URL('extension/', dist);
 const firefox = new URL('extension-firefox/', dist);
 const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 const meta = renderMetaBlock(pkg.version);
-const kib = (text) => `${(text.length / 1024).toFixed(1)} KiB`;
+const kib = (text) => `${(Buffer.byteLength(text, 'utf8') / 1024).toFixed(1)} KiB`;
+
+const templateCatalog = JSON.parse(await readFile(new URL('translations/template.json', root), 'utf8'));
+const localeCatalogs = Object.fromEntries(
+  await Promise.all(
+    Object.entries(LOCALE_FILES).map(async ([locale, file]) => [
+      locale,
+      JSON.parse(await readFile(new URL(`translations/${file}`, root), 'utf8')),
+    ]),
+  ),
+);
+const packedCatalogsSource = renderPackedCatalogsModule(templateCatalog, localeCatalogs);
+
+const compactTranslationsPlugin = {
+  name: 'hfw-compact-translations',
+  setup(buildApi) {
+    buildApi.onLoad({ filter: /src[\\/]core[\\/]i18n-catalogs\.js$/ }, () => ({
+      contents: packedCatalogsSource,
+      loader: 'js',
+    }));
+  },
+};
+
+// The userscript target never uses the MV3 extension bridge; stub it out so bridge.js (~35 KiB)
+// is not shipped in dist/hushfacebook-web.user.js.
+const userscriptStubsPlugin = {
+  name: 'hfw-userscript-stubs',
+  setup(buildApi) {
+    buildApi.onLoad({ filter: /src[\\/]core[\\/]extension\.js$/ }, () => ({
+      contents: [
+        "export const UPDATE_KEY = 'extensionUpdate';",
+        "export const UPDATE_TOLD_KEY = 'extensionUpdate.told';",
+        'export const extensionHost = () => null;',
+        'export const availableUpdate = () => null;',
+        'export const updateStatus = () => null;',
+      ].join('\n'),
+      loader: 'js',
+    }));
+    buildApi.onLoad({ filter: /src[\\/]core[\\/]bridge\.js$/ }, () => ({
+      contents: [
+        "export const EXTENSION_RELOADED = 'EXTENSION_RELOADED';",
+        'export const extensionReloaded = () => false;',
+      ].join('\n'),
+      loader: 'js',
+    }));
+  },
+};
 
 await rm(dist, { recursive: true, force: true });
 await mkdir(new URL('icons/', unpacked), { recursive: true });
 await mkdir(new URL('icons/', firefox), { recursive: true });
 
-const bundle = async (entry, { banner, target = 'userscript', globalName } = {}) => (await build({
-  entryPoints: [fileURLToPath(new URL(entry, root))],
-  bundle: true,
-  format: 'iife',
-  globalName,
-  target: BUNDLE_TARGET,
-  minify: false,
-  charset: 'utf8',
-  // /*! */ notices (third-party MIT code) go to the end of the script, once each.
-  legalComments: 'eof',
-  write: false,
-  banner: banner ? { js: banner } : undefined,
-  define: { __HFW_VERSION__: JSON.stringify(pkg.version), __HFW_TARGET__: JSON.stringify(target) },
-})).outputFiles[0].text;
+const bundle = async (entry, { banner, target = 'userscript', globalName, compact = false } = {}) => {
+  const plugins = [];
+  if (compact) plugins.push(compactTranslationsPlugin);
+  if (compact && target === 'userscript') plugins.push(userscriptStubsPlugin);
+  return (await build({
+    entryPoints: [fileURLToPath(new URL(entry, root))],
+    bundle: true,
+    format: 'iife',
+    globalName,
+    target: BUNDLE_TARGET,
+    minify: false,
+    charset: 'utf8',
+    // /*! */ notices (third-party MIT code) go to the end of the script, once each.
+    legalComments: 'eof',
+    write: false,
+    banner: banner ? { js: banner } : undefined,
+    define: { __HFW_VERSION__: JSON.stringify(pkg.version), __HFW_TARGET__: JSON.stringify(target) },
+    plugins,
+  })).outputFiles[0].text;
+};
 
-const script = await bundle('src/main.js', { banner: meta });
+const script = tabIndent(await bundle('src/main.js', { banner: meta, compact: true }));
+const scriptBytes = assertUserscriptBudget(script);
 await writeFile(new URL(`${fileName}.user.js`, dist), script);
 await writeFile(new URL(`${fileName}.meta.js`, dist), meta);
-console.log(`Built ${fileName}.user.js v${pkg.version} (${kib(script)})`);
+console.log(`Built ${fileName}.user.js v${pkg.version} (${kib(script)}, ${scriptBytes} bytes)`);
 
 const notice = `// HushFacebook Web v${pkg.version}. Source: https://github.com/SysAdminDoc/HushFacebookWeb\n`;
 const parts = {
-  'main.js': await bundle('src/main.js', { banner: notice, target: 'extension' }),
+  'main.js': await bundle('src/main.js', { banner: notice, target: 'extension', compact: true }),
   'games-main.js': await bundle('src/games-main.js', { banner: notice, target: 'extension' }),
   'isolated.js': await bundle('extension/isolated.js', { banner: notice, target: 'extension' }),
   // Shared schema and history preludes, then the classic worker whose globals live checks call.

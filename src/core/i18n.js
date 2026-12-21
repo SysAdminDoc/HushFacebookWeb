@@ -25,10 +25,7 @@
 // off loses its ] and one that never went through t() stays plain. Right to left mirrors the
 // panel with the English left as it is.
 
-// A JSON import with its type stated, which Node runs as it is and esbuild bundles in.
-import ru from '../../translations/ru.json' with { type: 'json' };
-import ar from '../../translations/ar.json' with { type: 'json' };
-import zhTW from '../../translations/zh-TW.json' with { type: 'json' };
+import { CATALOGS } from './i18n-catalogs.js';
 
 // Each letter's accented form folds back to the letter in search (NFKD, then the marks dropped).
 const PLAIN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -62,7 +59,7 @@ export const LANGUAGES = Object.freeze([
 
 // Each translation by its value: { 'English phrase': 'translation' }, with a plural
 // phrase keyed by its English plural form: { '{count} settings': { one: '...', few: '...', ... } }.
-const CATALOGS = { ru, ar, 'zh-TW': zhTW };
+// Loaded from ./i18n-catalogs.js (compacted at build time into one shared English key list).
 
 let active = LANGUAGES[0];
 
