@@ -87,9 +87,11 @@ export default {
   title: 'Messages only',
   description: 'Turns Facebook into Messages without the feed. Facebook opens on Messages, Home takes you there too, and the top bar keeps only Messenger, Notifications, Menu and profile buttons. While this is on, Open on a chosen tab waits.',
   default: false,
-  css: MESSAGES_ONLY_CSS,
+  // Marketplace only takes precedence when both are enabled, so Messages only yields its CSS too.
+  css: (get) => (get('marketplaceOnly') ? '' : MESSAGES_ONLY_CSS),
 
   setup({ win, router, settings, enabled, log }) {
+    const active = () => enabled() && !settings?.enabled?.('marketplaceOnly');
     let warned = false;
     const leaveHome = () => {
       if (mayRedirect(win)) {
@@ -104,13 +106,13 @@ export default {
 
     let wasOn = null;
     onceLoaded(settings, () => {
-      wasOn = enabled();
+      wasOn = active();
       if (wasOn && isHome(win.location.href) && claimHomeRedirect(win, 'messagesOnly')) leaveHome();
     });
 
     settings?.subscribe?.(() => {
       if (wasOn === null) return;
-      const on = enabled();
+      const on = active();
       const turnedOn = on && !wasOn;
       wasOn = on;
       if (turnedOn && isHome(win.location.href)) leaveHome();
@@ -118,7 +120,7 @@ export default {
 
     let counting = true;
     const onInput = (event) => {
-      if (!counting || !event.isTrusted || !enabled() || isHome(win.location.href)) return;
+      if (!counting || !event.isTrusted || !active() || isHome(win.location.href)) return;
       counting = false;
       noteInput(win);
     };
@@ -126,7 +128,7 @@ export default {
     win.addEventListener('keydown', onInput, { capture: true, passive: true });
 
     win.addEventListener('click', (event) => {
-      if (!enabled()) return;
+      if (!active()) return;
       const anchor = sameTabLink(event);
       if (!anchor || !isHome(anchor.href)) return;
       event.preventDefault();
@@ -136,7 +138,7 @@ export default {
 
     router?.subscribe((route) => {
       if (route.type !== 'home') win.document?.documentElement?.removeAttribute(LOOP_MARK);
-      else if (enabled()) leaveHome();
+      else if (active()) leaveHome();
     });
   },
 };

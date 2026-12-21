@@ -82,8 +82,16 @@ test('Messages only redirects Home loads to /messages/ and preempts Open on a ch
 
 test('Marketplace only takes precedence when both Marketplace only and Messages only are on', () => {
   const win = fakeWin('/');
-  boot(win, { marketplaceOnly: true, messagesOnly: true });
-  assert.deepEqual(win.sent, [['replace', '/marketplace/']]);
+  const values = { marketplaceOnly: true, messagesOnly: true, paused: true };
+  const { router, settings } = boot(win, values);
+  assert.deepEqual(win.sent, []);
+  values.paused = false;
+  for (const fn of settings.subscribers) fn();
+  assert.deepEqual(win.sent, [['replace', '/marketplace/']], 'unpausing does not double-redirect');
+  for (const fn of router.listeners) fn({ type: 'home' });
+  assert.deepEqual(win.sent, [['replace', '/marketplace/'], ['replace', '/marketplace/']], 'SPA return yields to Marketplace only');
+  assert.equal(messagesOnly.css((key) => key === 'marketplaceOnly'), '', 'CSS yields to Marketplace only');
+  assert.equal(messagesOnly.css(() => false), MESSAGES_ONLY_CSS);
 });
 
 test('turning Messages only on while on Home redirects immediately and SPA returns to Home bounce to /messages/', () => {
