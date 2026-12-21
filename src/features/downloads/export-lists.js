@@ -38,9 +38,10 @@
 // their link pairs, the blocked list by names from the data or, without data, by rows whose
 // buttons all read the same (Unblock in any language).
 
+import { accountFromCookie } from '../../core/account-keys.js';
 import { saveThroughLink } from '../../core/download.js';
 import { whenBodyReady } from '../../core/env.js';
-import { t } from '../../core/i18n.js';
+import { plural, t } from '../../core/i18n.js';
 import { SKIP, walk } from '../../core/json-walk.js';
 import { shown } from '../../core/load-watchdog.js';
 import { parseRoute } from '../../core/route.js';
@@ -57,6 +58,86 @@ const KINDS = ['following', 'followers', 'friends', 'blocked', 'saved'];
 const CARD_LEVELS = 5;
 // People from Facebook's data kept this visit, to match against cards drawn later.
 const MAX_KNOWN = 20000;
+export const FRIENDS_SNAPSHOT_KEY = 'exportLists.friendsSnapshot';
+export const MAX_SNAPSHOT_FRIENDS = 5000;
+export const MAX_SNAPSHOT_BYTES = 393_216;
+const FULL_FRIENDS_KEY = /^friends:([^:]+):(?:friends|friends_all)$/;
+const UTF8_ENCODER = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+const utf8Bytes = (text) => (UTF8_ENCODER ? UTF8_ENCODER.encode(text).length : text.length * 3);
+
+export function isOwnFriendsKey(key, doc, collection = '', expectedAccount = undefined) {
+  const match = FULL_FRIENDS_KEY.exec(String(key ?? ''));
+  if (!match) return false;
+  const liveAccount = accountFromCookie(doc?.cookie);
+  const account = expectedAccount === undefined ? liveAccount : expectedAccount;
+  if (!account || (expectedAccount !== undefined && liveAccount !== expectedAccount)) return false;
+  const owner = match[1];
+  if (owner === 'me' || owner === account) return true;
+  if (/^\d+$/.test(owner)) return false;
+  if (typeof collection === 'string' && collection) return collection.startsWith(`${account}:`);
+  // Content mode on a vanity URL has no Relay collection id; Facebook renders /friends/requests
+  // only in the header of the signed-in user's own Friends tab.
+  return Boolean(doc?.querySelector?.('[role="main"] a[href*="/friends/requests"]'));
+}
+
+export function friendIdentity(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  if (entry.id) return `id:${entry.id}`;
+  if (entry.link) return `link:${String(entry.link).toLowerCase()}`;
+  return entry.name ? `name:${String(entry.name).toLowerCase()}` : '';
+}
+
+const hydrateFriend = (entry) => ({
+  id: entry.id ?? '',
+  name: entry.name ?? '',
+  link: entry.link || (entry.id ? profileLink(entry.id) : ''),
+});
+
+export function buildFriendsSnapshot(entries, at, { maxFriends = MAX_SNAPSHOT_FRIENDS, maxBytes = MAX_SNAPSHOT_BYTES } = {}) {
+  const seen = new Set();
+  const list = [];
+  let bytes = utf8Bytes(JSON.stringify({ at, list: [] }));
+  for (const entry of entries) {
+    const key = friendIdentity(entry);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const id = String(entry.id ?? '').slice(0, 32);
+    const name = String(entry.name ?? '').slice(0, 120);
+    const rawLink = String(entry.link ?? '').slice(0, 200);
+    const link = id && rawLink === profileLink(id) ? '' : rawLink;
+    const item = { id, name, link };
+    const itemBytes = utf8Bytes(JSON.stringify(item)) + (list.length ? 1 : 0);
+    if (bytes + itemBytes > maxBytes) break;
+    bytes += itemBytes;
+    list.push(item);
+    if (list.length >= maxFriends) break;
+  }
+  return { at, list };
+}
+
+export function diffFriendsSnapshot(previous, currentEntries) {
+  if (!previous || !Array.isArray(previous.list) || !previous.list.length) return [];
+  const currentIds = new Set();
+  const currentLinks = new Set();
+  const currentKeys = new Set();
+  for (const entry of currentEntries) {
+    if (entry.id) currentIds.add(String(entry.id));
+    const link = entry.link || (entry.id ? profileLink(entry.id) : '');
+    if (link) currentLinks.add(String(link).toLowerCase());
+    const key = friendIdentity(entry);
+    if (key) currentKeys.add(key);
+  }
+  const removed = [];
+  for (const raw of previous.list) {
+    const old = hydrateFriend(raw);
+    if (old.id && currentIds.has(String(old.id))) continue;
+    if (old.link && currentLinks.has(String(old.link).toLowerCase())) continue;
+    const key = friendIdentity(old);
+    if (key && !currentKeys.has(key)) removed.push(old);
+  }
+  return removed;
+}
+
 // Page changes are gathered for this long before the bar is brought up to date.
 export const REFRESH_MS = 300;
 const TIMERS = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) };
@@ -272,7 +353,9 @@ export function createListBook({ max = MAX_KNOWN } = {}) {
       return added + put(list, merge(card, data));
     },
     add: (key, kind, entry) => put(listFor(key, kind), entry),
+    reset: (key) => { lists.delete(key); },
     entries: values,
+    collection: (key) => lists.get(key)?.collection ?? '',
     count: (key) => lists.get(key)?.entries.size ?? 0,
     // Names on a list that came with an id, which only Facebook's data gives.
     dataNames: (key) => new Set(values(key).filter((entry) => entry.id).map((entry) => entry.name)),
@@ -477,20 +560,24 @@ export function tabStops(root) {
 }
 
 // The list on screen and its bar. Exported for tests, which hand in timers, now and save.
-export function startExportLists({ win, doc, net, router, diagnostics, actions, log, toast, enabled, settings, timers = TIMERS, now = () => new Date(), save = null }) {
+export function startExportLists({ win, doc, net, router, diagnostics, actions, storage, log, toast, enabled, settings, timers = TIMERS, now = () => new Date(), save = null }) {
   const book = createListBook();
-  const seen = new WeakMap();
+  let seen = new WeakMap();
   let surface = null; // { kind, key, root, scroller }
   let loader = null;
   let loadingKey = null;
   let queued = null;
   let observer = null;
   let total = 0;
+  let removedFriends = [];
+  let removedForKey = null;
+  const startAccount = accountFromCookie(doc?.cookie);
+  let accountSwitched = false;
 
   const route = () => listRoute(router?.current()?.href ?? win.location.href);
   const page = () => doc.scrollingElement ?? doc.documentElement;
 
-  const bar = createListBar({ doc, onLoad: () => toggleLoad(), onSave: (format) => saveList(format) });
+  const bar = createListBar({ doc, onLoad: () => toggleLoad(), onSave: (format) => saveList(format), onSaveRemoved: () => saveRemoved() });
   const saveBlob = save ?? ((blob, name) => saveThroughLink(blob, name, doc, bar.container()));
 
   net?.transformResponses({
@@ -544,7 +631,8 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
       bar.hide();
       return;
     }
-    bar.show({ count: book.count(surface.key), loading: Boolean(loader?.running()), beside: surface.kind === 'blocked' ? surface.root : null });
+    const removed = removedForKey === surface.key ? removedFriends.length : 0;
+    bar.show({ count: book.count(surface.key), loading: Boolean(loader?.running()), beside: surface.kind === 'blocked' ? surface.root : null, removed });
   }
 
   function refresh() {
@@ -552,7 +640,13 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     queued = null;
     if (!enabled()) {
       loader?.cancel();
+      if (surface?.kind === 'friends') {
+        book.reset(surface.key);
+        seen = new WeakMap();
+      }
       surface = null;
+      removedFriends = [];
+      removedForKey = null;
       watch(false);
       bar.hide();
       return;
@@ -560,7 +654,12 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     const here = route();
     watch(Boolean(here));
     if (!doc.body) return;
+    const previous = surface;
     const next = here ? findSurface(here) : null;
+    if (previous?.kind === 'friends' && previous.key !== next?.key) {
+      book.reset(previous.key);
+      seen = new WeakMap();
+    }
     if (loader?.running() && next?.key !== loadingKey) loader.cancel();
     surface = next;
     if (surface) readDrawn(surface);
@@ -581,6 +680,13 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     }
     if (!surface) return;
     const key = surface.key;
+    // In content mode, reset the Friends list before Load all so someone unfriended in-place
+    // during this tab visit is not retained from an earlier scan.
+    if (!net && surface.kind === 'friends') {
+      book.reset(key);
+      seen = new WeakMap();
+      readDrawn(surface);
+    }
     loadingKey = key;
     loader = createLoader({
       timers,
@@ -593,8 +699,42 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
         refresh();
         return surface?.key === key ? { count: book.count(key), height: heightOf(surface) } : null;
       },
-      onDone(reason) {
+      async onDone(reason) {
         loadingKey = null;
+        if (reason === 'done' && !accountSwitched && isOwnFriendsKey(key, doc, book.collection(key), startAccount) && storage) {
+          const entries = book.entries(key);
+          if (entries.length > 0) {
+            const previous = storage.get(FRIENDS_SNAPSHOT_KEY, null);
+            const removed = diffFriendsSnapshot(previous, entries);
+            const snapshot = buildFriendsSnapshot(entries, now().getTime());
+            try {
+              const saveWrite = storage.setConfirmed
+                ? storage.setConfirmed(FRIENDS_SNAPSHOT_KEY, snapshot)
+                : storage.set(FRIENDS_SNAPSHOT_KEY, snapshot);
+              await saveWrite;
+            } catch (error) {
+              log?.warn("Couldn't save the friends snapshot", error);
+              render();
+              toast?.(t("Couldn't save the friends snapshot. Try again."), { tone: 'error' });
+              return;
+            }
+            if (accountSwitched || accountFromCookie(doc?.cookie) !== startAccount) {
+              render();
+              return;
+            }
+            removedFriends = removed;
+            removedForKey = removed.length ? key : null;
+            render();
+            if (!previous || !Array.isArray(previous.list)) {
+              toast?.(t('Saved friends snapshot ({count}). Run Load all again later to see who left.', { count: entries.length }));
+            } else if (removed.length) {
+              toast?.(plural(removed.length, '{count} friend is no longer on your list.', '{count} friends are no longer on your list.'));
+            } else {
+              toast?.(t('No friends left since your last snapshot. {count} on this list.', { count: entries.length }));
+            }
+            return;
+          }
+        }
         render();
         if (reason === 'done') toast?.(t('Nothing more to load. {count} on this list.', { count: book.count(key) }));
         else if (reason === 'limit') toast?.(t('Load all stopped after an hour. Press it again to keep going.'));
@@ -618,6 +758,19 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
       toast?.(t('Saved {name}', { name }));
     } catch (error) {
       // A warning: the notice below says what happened, and an error would add the panel's own.
+      log?.warn("Couldn't save a list", error);
+      toast?.(t("Couldn't save the list. Try again."), { tone: 'error' });
+    }
+  }
+
+  function saveRemoved() {
+    if (!removedFriends.length) return;
+    const name = exportFileName('removed-friends', 'csv', now());
+    const body = toCsv('removed', removedFriends);
+    try {
+      saveBlob(new Blob([body], { type: 'text/csv;charset=utf-8' }), name);
+      toast?.(t('Saved {name}', { name }));
+    } catch (error) {
       log?.warn("Couldn't save a list", error);
       toast?.(t("Couldn't save the list. Try again."), { tone: 'error' });
     }
@@ -648,6 +801,17 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
 
   router?.subscribe(schedule);
   settings?.subscribe(schedule);
+  storage?.onChange?.(FRIENDS_SNAPSHOT_KEY, () => {
+    removedFriends = [];
+    removedForKey = null;
+    render();
+  });
+  storage?.onAccountChange?.(() => {
+    accountSwitched = true;
+    removedFriends = [];
+    removedForKey = null;
+    render();
+  });
   whenBodyReady(schedule, doc);
 
   diagnostics?.add('Lists to export', () => {
@@ -655,6 +819,14 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     const parts = KINDS.filter((kind) => totals.get(kind)).map((kind) => `${kind} ${totals.get(kind)}`);
     return parts.length ? parts.join(', ') : 'none yet';
   }, { shareable: true });
+
+  actions?.add(() => (storage?.get(FRIENDS_SNAPSHOT_KEY, null)?.list?.length ? 'Clear friends snapshot' : ''), async () => {
+    await storage?.remove(FRIENDS_SNAPSHOT_KEY);
+    removedFriends = [];
+    removedForKey = null;
+    render();
+    toast?.(t('Cleared the saved friends snapshot'));
+  });
 
   actions?.links(() => [
     { label: t('People and Pages you follow'), href: `${FACEBOOK}/me/following` },
@@ -664,7 +836,7 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     { label: t('Your saved items'), href: `${FACEBOOK}/saved/` },
   ]);
 
-  return { book, bar, refresh, surface: () => surface, loading: () => Boolean(loader?.running()), onKey };
+  return { book, bar, refresh, surface: () => surface, loading: () => Boolean(loader?.running()), removed: () => [...removedFriends], onKey };
 }
 
 export default {

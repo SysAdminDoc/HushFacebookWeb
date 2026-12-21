@@ -54,6 +54,7 @@ const temporaryActivity = new Map();
 const temporaryRemoved = new Set();
 const PRIVATE_HOUSEKEEPING_KEYS = new Set(['tasks', 'storageCheck', 'extensionUpdate.told']);
 const MAX_VISIBLE_STORAGE_BYTES = BRIDGE_MAX_MESSAGE_BYTES - 2048;
+const FRIENDS_SNAPSHOT_MAX_BYTES = 393_216;
 let channel = null;
 let physicalRevisions;
 let storageRevisions;
@@ -121,6 +122,21 @@ const hiddenRecord = (value) => (
   && Object.keys(value).length <= 3000
   && Object.entries(value).every(([key, at]) => /^(?:m:\d{6,32}|[tw]:[0-9a-z]{2,14})$/.test(key) && finite(at, 0))
 );
+// Export lists keeps one local Friends snapshot per account (up to 5000 friends, 384 KiB) for local diff.
+const friendsSnapshotRecord = (value) => (
+  isRecord(value)
+  && Object.keys(value).every((key) => key === 'at' || key === 'list')
+  && finite(value.at, 0)
+  && Array.isArray(value.list)
+  && value.list.length <= 5000
+  && value.list.every((entry) => (
+    isRecord(entry)
+    && Object.keys(entry).every((key) => key === 'id' || key === 'name' || key === 'link')
+    && typeof entry.id === 'string' && entry.id.length <= 32
+    && typeof entry.name === 'string' && entry.name.length <= 120
+    && typeof entry.link === 'string' && entry.link.length <= 200
+  ))
+);
 // The background's release check (extension/background.js lists the fields). A record saved
 // before checkedAt existed has `at` instead of the times after it.
 const UPDATE_FIELDS = ['at', 'current', 'latest', 'url', 'newer', 'checkedAt', 'triedAt', 'state', 'failures', 'nextAt', 'checking'];
@@ -152,6 +168,7 @@ const FACEBOOK_VALUES = new Map([
   ['rememberWatched.list', watchedList],
   ['filterMarketplace.opened', openedRecord],
   ['keepPostsHidden.list', hiddenRecord],
+  ['exportLists.friendsSnapshot', friendsSnapshotRecord],
   // The Notifications filter you pick (src/features/notifications/keep-filter.js).
   ['keepNotificationsFilter.pick', (value) => value === 'all' || value === 'unread'],
   [GAME_KEY, (value) => typeof value === 'boolean'],
@@ -252,6 +269,7 @@ const maxValueBytes = (key) => {
   if (key === 'panel.seenSettings') return SEEN_SETTINGS_MAX_BYTES;
   if (key === 'resumeVideos.positions' || key.startsWith('resumeVideos.positions@')) return POSITIONS_MAX_BYTES;
   if (key === 'seenPosts' || key.startsWith('seenPosts@')) return SEEN_MAX_BYTES;
+  if (key === 'exportLists.friendsSnapshot' || key.startsWith('exportLists.friendsSnapshot@')) return FRIENDS_SNAPSHOT_MAX_BYTES;
   return BRIDGE_MAX_VALUE_BYTES;
 };
 const allowedValue = (key, value) => (

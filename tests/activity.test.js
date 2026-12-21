@@ -15,6 +15,7 @@ import { WATCHED_KEY } from '../src/features/playback/remember-watched.js';
 import { MAX_KEPT, POSITIONS_KEY, createResumer } from '../src/features/playback/resume-videos.js';
 import { OPENED_KEY } from '../src/features/marketplace/filter-marketplace.js';
 import { HIDDEN_KEY } from '../src/features/feed/keep-posts-hidden.js';
+import { FRIENDS_SNAPSHOT_KEY } from '../src/features/downloads/export-lists.js';
 
 const FB = 'https://www.facebook.com';
 const DAY = 24 * 60 * 60 * 1000;
@@ -56,7 +57,7 @@ const quietLog = () => {
 };
 
 test('the activity keys are the stores own, and housekeeping and settings keys stay as they are', () => {
-  assert.deepEqual([...ACTIVITY_KEYS], [SEEN_KEY, CLEARED_KEY, SPEED_KEY, VOLUME_KEY, POSITIONS_KEY, WATCHED_KEY, OPENED_KEY, HIDDEN_KEY]);
+  assert.deepEqual([...ACTIVITY_KEYS], [SEEN_KEY, CLEARED_KEY, SPEED_KEY, VOLUME_KEY, POSITIONS_KEY, WATCHED_KEY, OPENED_KEY, HIDDEN_KEY, FRIENDS_SNAPSHOT_KEY]);
   const storage = createMemoryStorage();
   const { storage: scoped } = createActivityStorage({ storage, account: A });
   const global = ['tasks', 'storageCheck', 'extensionUpdate', 'extensionUpdate.told', 'instantGamesAds.enabled', 'hidePostsByWords.cssWarned', 'settings', 'settings.migrated'];

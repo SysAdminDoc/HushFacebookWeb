@@ -9,9 +9,11 @@ import { createActions } from '../src/core/actions.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
 import { rulesFor } from '../src/core/net/payload.js';
 import exportLists, {
-  LIST_MARKERS, REFRESH_MS, collectionOf, createListBook, drawnPeople, findBlockedList, listRoute, personLink, readLists,
+  FRIENDS_SNAPSHOT_KEY, LIST_MARKERS, REFRESH_MS, buildFriendsSnapshot, collectionOf, createListBook, diffFriendsSnapshot,
+  drawnPeople, findBlockedList, isOwnFriendsKey, listRoute, personLink, readLists,
   sameLabelRows, savedItems, savedLink, scrollerOf, startExportLists, tabStops,
 } from '../src/features/downloads/export-lists.js';
+import { createMemoryStorage } from '../src/core/storage.js';
 import { createLoader } from '../src/features/downloads/export-bar.js';
 import { COLUMNS, csvField, exportFileName, guardFormula, toCsv, toTxt } from '../src/features/downloads/export-format.js';
 import { SECTIONS } from '../src/features/sections.js';
@@ -81,7 +83,7 @@ function fakeRouter(href) {
 }
 
 // The feature on a page, with its rule, toasts and saved files caught.
-function start(win, { href = win.location.href, net = true, on = true } = {}) {
+function start(win, { href = win.location.href, net = true, on = true, storage = null } = {}) {
   const rules = [];
   const toasts = [];
   const saved = [];
@@ -91,7 +93,7 @@ function start(win, { href = win.location.href, net = true, on = true } = {}) {
   const state = { on };
   const timers = fakeTimers();
   const ctl = startExportLists({
-    win, doc: win.document, router, diagnostics, actions: actions.for('exportLists'), timers,
+    win, doc: win.document, router, diagnostics, actions: actions.for('exportLists'), storage, timers,
     net: net ? { transformResponses: (rule) => rules.push(rule) } : null,
     log: { warn() {}, error() {} },
     toast: (message, options) => toasts.push({ message, options }),
@@ -627,4 +629,120 @@ test('export bar detaches resize listener when beside clears or bar is removed',
   const afterRemove = rects;
   win.dispatchEvent(new win.Event('resize'));
   assert.equal(rects, afterRemove, 'resize detached on remove()');
+});
+
+test('friends snapshot diff identifies accounts absent since the previous snapshot, enforces caps, and verifies ownership', () => {
+  const prev = buildFriendsSnapshot([
+    { id: '101', name: 'Alice', link: 'https://www.facebook.com/profile.php?id=101' },
+    { id: '102', name: 'Bob', link: 'https://www.facebook.com/bob' },
+    { id: '103', name: 'Carol', link: 'https://www.facebook.com/carol' },
+  ], 1000);
+  // profileLink(id) is compacted to '' on disk and hydrated back on diff.
+  assert.equal(prev.list[0].link, '');
+  const removed = diffFriendsSnapshot(prev, [
+    { id: '101', name: 'Alice Renamed', link: 'https://www.facebook.com/profile.php?id=101' },
+    { id: '103', name: 'Carol', link: 'https://www.facebook.com/carol' },
+  ]);
+  assert.deepEqual(removed, [{ id: '102', name: 'Bob', link: 'https://www.facebook.com/bob' }]);
+  assert.deepEqual(diffFriendsSnapshot(prev, [
+    { id: '102', name: 'Bob', link: 'https://www.facebook.com/bob' },
+    { id: '103', name: 'Carol', link: 'https://www.facebook.com/carol' },
+  ]), [{ id: '101', name: 'Alice', link: 'https://www.facebook.com/profile.php?id=101' }], 'omitted profileLink is hydrated on export');
+
+  // Enforces both maxFriends and maxBytes caps cleanly.
+  const many = Array.from({ length: 5050 }, (_, i) => ({ id: String(i + 1), name: `User ${i}`, link: `https://www.facebook.com/profile.php?id=${i + 1}` }));
+  const capped = buildFriendsSnapshot(many, 2000);
+  assert.ok(capped.list.length <= 5000);
+  assert.ok(Buffer.byteLength(JSON.stringify(capped)) <= 393_216);
+  const tight = buildFriendsSnapshot(many, 2000, { maxBytes: 512 });
+  assert.ok(tight.list.length > 0 && tight.list.length < 30);
+  assert.ok(Buffer.byteLength(JSON.stringify(tight)) <= 512);
+
+  assert.equal(isOwnFriendsKey('friends:1:friends', { cookie: 'c_user=1' }), true);
+  assert.equal(isOwnFriendsKey('friends:me:friends', { cookie: 'c_user=1' }), true);
+  assert.equal(isOwnFriendsKey('friends:2:friends', { cookie: 'c_user=1' }), false, 'another numeric profile is not snapshotted');
+  assert.equal(isOwnFriendsKey('friends:janedoe:friends', { cookie: 'c_user=1' }), false, 'vanity profile without matching collection or header link is not snapshotted');
+  assert.equal(isOwnFriendsKey('friends:myhandle:friends', { cookie: 'c_user=1' }, '1:2356318349:2'), true, 'vanity profile with own collection is snapshotted');
+  assert.equal(isOwnFriendsKey('friends:janedoe:friends', { cookie: 'c_user=1' }, '2:2356318349:2'), false, 'vanity profile with other owner collection is rejected');
+  assert.equal(isOwnFriendsKey('friends:myhandle:friends', { cookie: 'c_user=1', querySelector: (sel) => (sel.includes('/friends/requests') ? {} : null) }), true, 'content-mode vanity profile with own /friends/requests link is snapshotted');
+  assert.equal(isOwnFriendsKey('friends:me:friends', { cookie: '' }), false, 'signed-out browsing is not snapshotted');
+  assert.equal(isOwnFriendsKey('friends:1:friends_mutual', { cookie: 'c_user=1' }), false, 'partial sub-list is not snapshotted');
+  assert.equal(isOwnFriendsKey('friends:2:friends', { cookie: 'c_user=2' }, '', '1'), false, 'account mismatch after switch is rejected');
+});
+
+test('completing Load all on Friends saves a snapshot, detects in-tab removal, handles zero-removed, stop, disable, and account switch', async () => {
+  const FRIENDS = 'https://www.facebook.com/profile.php?id=1&sk=friends';
+  const storage = createMemoryStorage();
+  const listeners = new Map();
+  let switchHandler = null;
+  const wrappedStorage = {
+    get: (...a) => storage.get(...a),
+    set: (...a) => storage.set(...a),
+    remove: (...a) => storage.remove(...a),
+    onChange(key, fn) { listeners.set(key, fn); },
+    onAccountChange(fn) { switchHandler = fn; },
+  };
+
+  // Run 1: initial snapshot with 2 friends (Stop early does NOT save a partial snapshot).
+  const win1 = page(profileMain(card('https://www.facebook.com/alice', 'Alice') + card('https://www.facebook.com/bob', 'Bob')), FRIENDS);
+  win1.document.cookie = 'c_user=1';
+  const run1 = start(win1, { net: false, storage: wrappedStorage });
+  run1.ctl.refresh();
+  run1.ctl.bar.press('load');
+  run1.ctl.bar.press('load'); // Stop early
+  assert.equal(storage.get(FRIENDS_SNAPSHOT_KEY), undefined, 'stopping Load all early never saves a partial snapshot');
+
+  // Complete Load all -> saves initial snapshot.
+  run1.ctl.bar.press('load');
+  for (let i = 0; i < 6; i++) run1.timers.tick(5000);
+  await Promise.resolve();
+  assert.equal(storage.get(FRIENDS_SNAPSHOT_KEY).list.length, 2);
+  assert.match(run1.toasts.at(-1).message, /Saved friends snapshot \(2\)/);
+
+  // Run again with identical list -> zero-removed toast.
+  run1.ctl.bar.press('load');
+  for (let i = 0; i < 6; i++) run1.timers.tick(5000);
+  await Promise.resolve();
+  assert.match(run1.toasts.at(-1).message, /No friends left since your last snapshot\. 2 on this list\./);
+
+  // Unfriend Bob in-place in the SAME tab and run Load all again -> book resets and detects Bob gone!
+  win1.document.querySelector('[role="main"]').innerHTML = card('https://www.facebook.com/alice', 'Alice');
+  run1.ctl.bar.press('load');
+  for (let i = 0; i < 6; i++) run1.timers.tick(5000);
+  await Promise.resolve();
+  assert.deepEqual(run1.ctl.removed().map((e) => e.name), ['Bob']);
+  assert.match(run1.toasts.at(-1).message, /1 friend is no longer on your list\./);
+  run1.ctl.bar.press('removed');
+  assert.equal(run1.saved.length, 1);
+  assert.match(run1.saved[0].name, /^Facebook removed-friends 2026-11-30\.csv$/);
+  const csv = await run1.saved[0].blob.text();
+  assert.match(csv, /Bob/);
+
+  // Disabling Export lists clears stale removed state.
+  run1.state.on = false;
+  run1.ctl.refresh();
+  assert.deepEqual(run1.ctl.removed(), []);
+  run1.state.on = true;
+
+  // Cross-tab snapshot change clears in-tab removed button.
+  listeners.get(FRIENDS_SNAPSHOT_KEY)?.();
+  assert.deepEqual(run1.ctl.removed(), []);
+
+  // Clear friends snapshot action removes the snapshot.
+  const clearAction = run1.actions.list('exportLists').find((action) => action.label === 'Clear friends snapshot');
+  assert.ok(clearAction, 'Clear friends snapshot action is offered when a snapshot exists');
+  await clearAction.run();
+  assert.equal(storage.get(FRIENDS_SNAPSHOT_KEY), undefined);
+  assert.equal(run1.actions.list('exportLists').some((action) => action.label === 'Clear friends snapshot'), false);
+
+  // Account switch blocks further snapshot saves and false toasts.
+  switchHandler?.();
+  win1.document.cookie = 'c_user=2';
+  const beforeToasts = run1.toasts.length;
+  run1.ctl.refresh();
+  run1.ctl.bar.press('load');
+  for (let i = 0; i < 6; i++) run1.timers.tick(5000);
+  await Promise.resolve();
+  assert.equal(storage.get(FRIENDS_SNAPSHOT_KEY), undefined, 'no snapshot saved after account switch');
+  assert.doesNotMatch(run1.toasts[beforeToasts]?.message ?? '', /Saved friends snapshot/);
 });

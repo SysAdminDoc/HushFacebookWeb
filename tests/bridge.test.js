@@ -4112,3 +4112,40 @@ test('storage:load stays usable when combined stored values exceed BRIDGE_MAX_ME
   assert.equal(dualLoaded.ok, true, 'account settings load even when shared+account settings exceed 1.5 MiB');
   assert.ok(dualLoaded.result[settingsKey], 'account settings retained');
 });
+
+test('exportLists.friendsSnapshot enforces shape, 5000/384 KiB caps, account scoping, and private isolation', async () => {
+  const account = '615000000000095';
+  const other = '615000000000096';
+  const ownKey = activityKeyFor('exportLists.friendsSnapshot', account);
+  const otherKey = activityKeyFor('exportLists.friendsSnapshot', other);
+
+  const chrome = fakeChrome();
+  const win = page(account);
+  await startIsolated(win, chrome);
+  const forged = forgedChannel(win);
+
+  const valid = { at: 1700000000000, list: [{ id: '101', name: 'Alice', link: '' }, { id: '102', name: 'Bob', link: 'https://www.facebook.com/bob' }] };
+  const ok = await forged.send('storage:set', { key: ownKey, value: valid });
+  assert.equal(ok.ok, true, 'valid snapshot accepted');
+  assert.deepEqual(chrome.data[ownKey], valid);
+
+  // Reject wrong account key, extra entry fields, >5000 entries, and >384 KiB payload.
+  await refused(forged.send('storage:set', { key: otherKey, value: valid }), /not allowed/);
+  await refused(forged.send('storage:set', { key: ownKey, value: { at: 1, list: [{ id: '1', name: 'A', link: '', extra: 1 }] } }), /not allowed/);
+  const tooMany = { at: 1, list: Array.from({ length: 5001 }, (_, i) => ({ id: String(i), name: 'A', link: '' })) };
+  await refused(forged.send('storage:set', { key: ownKey, value: tooMany }), /not allowed/);
+  const tooBig = { at: 1, list: Array.from({ length: 2200 }, (_, i) => ({ id: String(i), name: 'N'.repeat(110), link: `https://www.facebook.com/${'u'.repeat(160)}` })) };
+  assert.ok(Buffer.byteLength(JSON.stringify(tooBig)) > 393_216);
+  await refused(forged.send('storage:set', { key: ownKey, value: tooBig }), /not allowed/);
+
+  // Private browsing keeps friendsSnapshot in isolated memory only.
+  const privChrome = fakeChrome({}, { incognito: true });
+  const privWin = page(account);
+  await startIsolated(privWin, privChrome);
+  const priv = forgedChannel(privWin);
+  const privWrite = await priv.send('storage:set', { key: ownKey, value: valid });
+  assert.equal(privWrite.ok, true);
+  assert.equal(privChrome.data[ownKey], undefined, 'private snapshot never persisted to chrome.storage');
+  const privLoad = await priv.send('storage:load', {});
+  assert.deepEqual(privLoad.result[ownKey], valid, 'private snapshot stays readable in-tab');
+});

@@ -53,7 +53,7 @@ const BESIDE_MIN = 240;
 const KEPT_IN = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'touchstart', 'touchend',
   'keydown', 'keypress', 'keyup', 'focusin', 'focusout'];
 
-export function createListBar({ doc, onLoad, onSave }) {
+export function createListBar({ doc, onLoad, onSave, onSaveRemoved }) {
   let host = null;
   let shadow = null;
   let bar = null;
@@ -92,7 +92,9 @@ export function createListBar({ doc, onLoad, onSave }) {
         load: make('load', () => onLoad()),
         txt: make('txt', () => onSave('txt')),
         csv: make('csv', () => onSave('csv')),
+        removed: make('removed', () => onSaveRemoved?.()),
       };
+      buttons.removed.hidden = true;
       bar.append(count, ...Object.values(buttons));
       shadow.append(style, bar);
       stopTheme = watchPageTheme(doc, (theme) => {
@@ -125,12 +127,12 @@ export function createListBar({ doc, onLoad, onSave }) {
     if (bar && !bar.hidden) place();
   };
 
-  // In the order Tab visits them.
-  const order = () => (buttons ? Object.values(buttons) : []);
+  // In the order Tab visits them (only visible buttons).
+  const order = () => (buttons ? Object.values(buttons).filter((button) => !button.hidden) : []);
 
   return {
-    // state: { count, loading, beside }. The words are set again each time, so a language change shows.
-    show({ count: entries, loading, beside: keepClear = null }) {
+    // state: { count, loading, beside, removed }. The words are set again each time, so a language change shows.
+    show({ count: entries, loading, beside: keepClear = null, removed = 0 }) {
       mount();
       if (!beside && keepClear) doc.defaultView.addEventListener('resize', onResize);
       else if (beside && !keepClear) doc.defaultView.removeEventListener('resize', onResize);
@@ -146,6 +148,12 @@ export function createListBar({ doc, onLoad, onSave }) {
       buttons.load.dataset.loading = String(Boolean(loading));
       buttons.txt.textContent = t('Save .txt');
       buttons.csv.textContent = t('Save .csv');
+      if (removed > 0) {
+        buttons.removed.textContent = t('Save removed ({count})', { count: removed });
+        buttons.removed.hidden = false;
+      } else {
+        buttons.removed.hidden = true;
+      }
       bar.hidden = false;
       place();
     },

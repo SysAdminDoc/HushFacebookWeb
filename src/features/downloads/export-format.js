@@ -19,6 +19,7 @@ export const COLUMNS = Object.freeze({
   following: ['type', 'id', 'name', 'link', 'info'],
   followers: ['type', 'id', 'name', 'link', 'info'],
   friends: ['type', 'id', 'name', 'link', 'info'],
+  removed: ['id', 'name', 'link'],
   blocked: ['id', 'name', 'link'],
   saved: ['title', 'link'],
 });
