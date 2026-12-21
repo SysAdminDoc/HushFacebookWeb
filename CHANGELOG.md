@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Story video seekbar is a new switch under Video, Reels and stories. It shows an accessible scrubbable progress slider with elapsed and total time on video stories without modifying Facebook's React tree or triggering Story auto-advance.
 * Export lists now saves a per-account local Friends snapshot when Load all finishes on your own Friends list (capped at 5,000 friends / 384 KiB, isolated per account and in private browsing, with a Clear friends snapshot action). Running Load all again later compares against the previous snapshot and offers a Save removed (.csv) button for accounts no longer on your list, with zero background polling.
 * Enter inserts a new line in comments is a new switch under Around Facebook, Comments. Unmodified Enter adds a line break in comment boxes while Ctrl+Enter, Cmd+Enter, and the send button still submit, leaving Messenger chats and `@mention` popups untouched.
 * AMOLED black theme now styles Messenger incoming message bubbles (`#121212`) and media borders (`#000000`) to match pure-black surfaces without gray seams.
