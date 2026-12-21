@@ -91,6 +91,7 @@ import keepControls from './playback/keep-controls.js';
 import hideVideoSuggestions from './playback/hide-video-suggestions.js';
 import videoQuality from './playback/video-quality.js';
 import marketplaceOnly from './opening/marketplace-only.js';
+import messagesOnly from './opening/messages-only.js';
 import openOnTab from './opening/open-on-tab.js';
 import followingFeed from './opening/following-feed.js';
 import messengerPage from './opening/messenger-page.js';
@@ -133,7 +134,7 @@ export const features = [
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, plainerPages, hideParts, widerFeed, screenshotMode,
   menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, blockInstantGamesAds,
   // In this order: the first to claim a Home load redirects it (opening/start.js).
-  marketplaceOnly, openOnTab, followingFeed, messengerPage,
+  marketplaceOnly, messagesOnly, openOnTab, followingFeed, messengerPage,
   // Last, so its rules come after every built-in style.
   customCss,
 ];

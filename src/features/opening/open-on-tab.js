@@ -3,14 +3,16 @@
 // that page is Home. A link into Facebook opens where it leads, and a reload, Back or a click on
 // Home later in the visit finds Home as usual. Works in content mode.
 //
-// Every address was loaded live on 2026-10-11 (captures/2026-10-11-run3). Messages isn't a
-// choice, since Facebook can open the newest chat there.
+// Every address was loaded live on 2026-10-11 (captures/2026-10-11-run3). Messages was added
+// after Meta retired standalone messenger.com in April 2026 and redirected desktop messaging to
+// facebook.com/messages/.
 
 import { followingFeedUrl } from './following-feed.js';
 import { claimHomeRedirect, isPlainHome, isVisitStart, onceLoaded } from './start.js';
 
 export const TABS = [
   { value: 'marketplace', label: 'Marketplace', path: '/marketplace/' },
+  { value: 'messages', label: 'Messages', path: '/messages/' },
   { value: 'feeds', label: 'Feeds, newest posts first', path: followingFeedUrl('all') },
   { value: 'video', label: 'Video', path: '/watch/' },
   { value: 'friends', label: 'Friends', path: '/friends/' },

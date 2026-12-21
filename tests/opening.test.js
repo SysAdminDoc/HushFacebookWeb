@@ -113,8 +113,8 @@ test('Feeds opens on the posts Following feed on Home shows while that is on', (
   assert.equal(startPath('feeds', settingsFrom({})), '/?filter=all&sk=h_chr');
   assert.equal(startPath('feeds', settingsFrom({ followingFeed: true, 'followingFeed.filter': 'friends' })), '/?filter=friends&sk=h_chr');
   assert.equal(startPath('nonsense', settingsFrom({})), '/marketplace/', 'an unknown choice falls back to the first');
-  assert.deepEqual(TABS.map(({ value }) => value), ['marketplace', 'feeds', 'video', 'friends', 'groups', 'notifications', 'menu']);
-  assert.ok(!TABS.some(({ path }) => path.startsWith('/messages')), 'never a page that can open a chat');
+  assert.deepEqual(TABS.map(({ value }) => value), ['marketplace', 'messages', 'feeds', 'video', 'friends', 'groups', 'notifications', 'menu']);
+  assert.equal(startPath('messages', settingsFrom({})), '/messages/');
 });
 
 test('one Home load is redirected once: Marketplace only, then Open on a chosen tab, then Following feed', () => {
