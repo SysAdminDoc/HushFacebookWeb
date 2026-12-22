@@ -181,6 +181,14 @@ const FACEBOOK_VALUES = new Map([
     && value.length <= 50
     && value.every((print) => boundedString(print, 64) && /^\d+:[0-9a-f]+$/.test(print))
   )],
+  // The data rows Keep hiding put back, by their ids in ad-markers.js (src/features/feed/feed-guard.js).
+  ['feedGuard.kept', (value) => (
+    Array.isArray(value)
+    && value.length <= 50
+    && value.every((id) => boundedString(id, 64) && /^\w[\w ]*$/.test(id))
+  )],
+  // Whether the notice that some posts open in Newest has shown (src/features/comments/comment-order.js).
+  ['commentOrder.fallbackTold', (value) => typeof value === 'boolean'],
   // The settings the panel has shown, so one an update adds gets a dot (src/ui/new-dots.js).
   ['panel.seenSettings', (value) => (
     Array.isArray(value)

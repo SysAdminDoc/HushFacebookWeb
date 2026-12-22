@@ -2993,6 +2993,41 @@ test('the lines the fuse keeps for good load and save, and nothing else goes und
   }
 });
 
+test('Keep hiding on a paused data row saves, and nothing else goes under that key', async () => {
+  const key = 'feedGuard.kept';
+  const first = page();
+  await startIsolated(first, fakeChrome({ [key]: ['suggested category'] }));
+  assert.deepEqual((await forgedChannel(first).send('storage:load', {})).result[key], ['suggested category']);
+  const win = page();
+  const chrome = fakeChrome({});
+  await startIsolated(win, chrome);
+  const storage = createBridgeStorage(connectBridge({ doc: win.document, win, secret: randomUUID() }));
+  await settle();
+  storage.set(key, ['suggested category', 'th_dat_spo']);
+  await settle();
+  assert.deepEqual(chrome.data[key], ['suggested category', 'th_dat_spo']);
+  for (const bad of [['<b>'], [''], [1], 'suggested category', Array.from({ length: 51 }, (_, i) => `row ${i}`)]) {
+    storage.set(key, bad);
+    await settle();
+    assert.deepEqual(chrome.data[key], ['suggested category', 'th_dat_spo'], JSON.stringify(bad).slice(0, 40));
+  }
+});
+
+test('the All comments notice is remembered, so it shows once', async () => {
+  const key = 'commentOrder.fallbackTold';
+  const win = page();
+  const chrome = fakeChrome({});
+  await startIsolated(win, chrome);
+  const storage = createBridgeStorage(connectBridge({ doc: win.document, win, secret: randomUUID() }));
+  await settle();
+  storage.set(key, true);
+  await settle();
+  assert.equal(chrome.data[key], true);
+  storage.set(key, 'yes');
+  await settle();
+  assert.equal(chrome.data[key], true);
+});
+
 test("the settings the panel has shown load and save, so an update's new ones get a dot", async () => {
   const key = 'panel.seenSettings';
   const first = page();

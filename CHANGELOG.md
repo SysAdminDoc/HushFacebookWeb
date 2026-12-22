@@ -12,6 +12,8 @@
 * Messages only is a new switch under Opening Facebook. It opens Facebook straight on Messages, redirects Home and logo clicks to `/messages/`, and hides the center top-bar feed tabs while keeping Messenger, Notifications, Menu, and profile controls. Open on a chosen tab now also offers Messages.
 * Network hooks now patch same-origin `about:blank` iframes on DOM insertion and preserve native `Function.prototype.toString` output on wrapped globals so Facebook's anti-adblock checks cannot bypass inline ad pruning.
 * Hide sponsored posts and Hide sponsored reels recognize `qrz_ctx_seg`, `lbl_adv_iden` on rotated ad-data types, and rotated right-column Sponsored containers (`paneTiles`, `item_collection`/`ads` nodes across `sdieFede`, `gutterPanes`, and `sideFeed`).
+* Keep hiding, on the notice that part of a feed switch is paused, saves in the extension now. It used to log "that storage request is not allowed" and pause again on the next page (#22).
+* The notice that some posts open their comments in Newest shows once in the extension, where it came back on every visit.
 * **Tooling:** Split `extension/background.js` into focused `extension/bg/` modules (`requests`, `storage`, `recovery`, `downloads`, `tabs`, `updates`) bundled directly by `scripts/build.mjs`.
 * **Tooling:** `re2js` updated to 2.12.0, bounding nested regular-expression group depth in `re:` filter lines.
 * **Tooling:** The build packs translation catalogs into one shared English phrase list with per-locale arrays, omits the browser-extension bridge from the userscript bundle, and fails if `dist/hushfacebook-web.user.js` grows past 1.85 MB (staying under Greasy Fork's 2 MB limit).
