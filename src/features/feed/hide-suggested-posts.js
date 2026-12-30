@@ -77,6 +77,23 @@ function authorOf(heading) {
   }
 }
 
+// The "Suggested for you" label as an element of its own in the heading, the way the ad label
+// is read (sponsored-dom.js): exact text, never a substring of the heading, so a Page whose
+// name holds the words keeps its posts. Links and buttons are the author's name and the
+// Follow or Join button, never the label. A separator and what follows it may share the
+// element, as a date can.
+function suggestedLabel(heading, lang) {
+  const label = SUGGESTED_LABELS.get(lang);
+  if (!label) return false;
+  for (const element of heading.querySelectorAll('*')) {
+    if (element.textContent.length > 400) continue;
+    const text = normalizeText(visibleText(element, (node) => !node.closest('a[href], button, [role="button"]')))
+      .toLowerCase().replace(/^[·•]\s*/, '');
+    if (text === label || text.startsWith(`${label} ·`) || text.startsWith(`${label} •`)) return true;
+  }
+  return false;
+}
+
 // What the post's own author heading shows of a suggestion:
 //   { name: 'Follow' | 'Join' }  a button with the word for it in the page's language, or, on a
 //                                page in another language than English, a button after the dot
@@ -101,8 +118,7 @@ export function headingButton(post) {
     if (lang === 'en' || label || !text || text.length > MAX_LABEL || button.hasAttribute('aria-haspopup') || !afterDot(button)) continue;
     label = text;
   }
-  const suggested = SUGGESTED_LABELS.get(lang);
-  if (suggested && normalizeText(visibleText(heading)).toLowerCase().includes(suggested)) return { name: 'Suggested' };
+  if (suggestedLabel(heading, lang)) return { name: 'Suggested' };
   if (!label) return null;
   if (headingGroups(post).length) return { name: 'Join' };
   const author = authorOf(heading);
