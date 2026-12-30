@@ -33,6 +33,15 @@ const WORDS = new Map([
   ['pt', new Map([['seguir', 'Follow'], ['participar', 'Join']])],
   ['it', new Map([['segui', 'Follow'], ['iscriviti', 'Join']])],
 ]);
+// The label Facebook puts by the author's name instead of a button on some suggested posts:
+// on the Polish feed (live 2026-12-30, #22) most suggested posts carried only
+// "Proponowana dla Ciebie" and no Follow or Join button, so the data row paused and the page
+// check saw nothing to go by. Only the languages read live are listed; the rest wait for a
+// measurement, like the button words above.
+const SUGGESTED_LABELS = new Map([
+  ['en', 'suggested for you'],
+  ['pl', 'proponowana dla ciebie'],
+]);
 const MAX_LABEL = 24;
 // Your groups the data showed with a Join button, the most recent ones.
 const OWN_GROUPS_KEPT = 200;
@@ -72,6 +81,9 @@ function authorOf(heading) {
 //   { name: 'Follow' | 'Join' }  a button with the word for it in the page's language, or, on a
 //                                page in another language than English, a button after the dot
 //                                in a heading that links a group, which is Join
+//   { name: 'Suggested' }        the "Suggested for you" label in the heading, with no button
+//                                (#22); the heading alone is read, so the words quoted in the
+//                                post's own text never hide it
 //   { label, author }            a button after the dot with words this file doesn't know, on a
 //                                page in another language than English: Follow if anything
 //   null                         neither
@@ -89,6 +101,8 @@ export function headingButton(post) {
     if (lang === 'en' || label || !text || text.length > MAX_LABEL || button.hasAttribute('aria-haspopup') || !afterDot(button)) continue;
     label = text;
   }
+  const suggested = SUGGESTED_LABELS.get(lang);
+  if (suggested && normalizeText(visibleText(heading)).toLowerCase().includes(suggested)) return { name: 'Suggested' };
   if (!label) return null;
   if (headingGroups(post).length) return { name: 'Join' };
   const author = authorOf(heading);
