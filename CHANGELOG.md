@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.71 (2027-01-01, unreleased)
+## v0.0.72 (2027-01-01, unreleased)
 
 * Export event to .ics is a new switch under Downloads. On Facebook event pages (`/events/<id>`), it adds an Export .ics button that generates and downloads a local RFC 5545 calendar file from Relay or page metadata with a clean event URL and no external requests.
 * Download any photo and Download in post menus now offer Save all photos on multi-photo posts and album pages, downloading each full-resolution photo sequentially with pacing and a cancelable progress toast.
