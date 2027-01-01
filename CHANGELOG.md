@@ -16,6 +16,7 @@
 * Hide sponsored posts and Hide sponsored reels recognize `qrz_ctx_seg`, `lbl_adv_iden` on rotated ad-data types, and rotated right-column Sponsored containers (`paneTiles`, `item_collection`/`ads` nodes across `sdieFede`, `gutterPanes`, and `sideFeed`).
 * Keep hiding, on the notice that part of a feed switch is paused, saves in the extension now. It used to log "that storage request is not allowed" and pause again on the next page (#22).
 * The notice that some posts open their comments in Newest shows once in the extension, where it came back on every visit.
+* **Tooling:** The extension's storage allowlist and its value shapes moved to `src/core/storage-values.js`, and a test follows every storage key the page script uses to it, so a new saved value can't be refused in the extension again (#22).
 * **Tooling:** Split `extension/background.js` into focused `extension/bg/` modules (`requests`, `storage`, `recovery`, `downloads`, `tabs`, `updates`) bundled directly by `scripts/build.mjs`.
 * A `re:` line in your filters can't freeze Facebook's tab while it's read any more. Hundreds of nested groups used to overflow the stack, and a long run of letter ranges (about 28 KB of them) took seconds to compile. The bundled regular expression engine, re2js, is now 2.13.1.
 * `\Z` at the end of a `re:` filter line means the end of the text again, the way Chrome 160 reads it. It used to be read as the letter Z, so `sponsored\Z` hid posts ending in "sponsoredz" and never ones ending in "sponsored". Inside `[...]` it's still the letter.
