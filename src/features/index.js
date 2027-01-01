@@ -69,6 +69,7 @@ import keepNotificationsFilter from './notifications/keep-filter.js';
 import commentOrder from './comments/comment-order.js';
 import showAllReplies from './comments/show-all-replies.js';
 import keepCommentPlace from './comments/keep-comment-place.js';
+import jumpToComment from './comments/jump-to-comment.js';
 import hideCommentStickers from './comments/hide-comment-stickers.js';
 import hideVideoCommentBox from './comments/hide-video-comment-box.js';
 import hideCommentTyping from './comments/hide-comment-typing.js';
@@ -134,7 +135,7 @@ import blockInstantGamesAds from './games/block-ads.js';
 export const features = [
   hideSponsoredPosts, hideSuggestedPosts, hidePeopleYouMayKnow, hideReelsInFeed, hideStoriesTray, hideFriendRequestsColumn, hidePostBox, hidePostsByWords, highlightPosts, hideSeenPosts, hideOldPosts, keepPostsHidden, hideRepeatPosts, hideAiPosts, keepPostDates, keepFeedPlace, loadAhead, showLoadProgress, hideFollowButtons, hideCounts, expandLongPosts,
   hideSponsoredReels, noWatchHistory, cleanUpReels, stopReelLoop, anonymousStories, stopStoryAdvance, storySeekbar, hideSponsoredSearch, noSearchHistory, hideSponsoredMarketplace, filterMarketplace, sellerProfileLink, hideReadReceipts, hideTyping, freezeLastActive, selectAllChats, hideNotificationKinds, keepNotificationsFilter, holdBackLogs, blockAdTelemetry,
-  commentOrder, showAllReplies, keepCommentPlace, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, enterNewlineInComments, sanitizeLinks, directLinks, shareSheet, copyCleanLink, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, exportEventIcs, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
+  commentOrder, showAllReplies, keepCommentPlace, jumpToComment, hideCommentStickers, hideVideoCommentBox, hideCommentTyping, hideIncomingCommentTyping, tagsAfterAt, commentsAsWritten, enterNewlineInComments, sanitizeLinks, directLinks, shareSheet, copyCleanLink, downloadPhotos, downloadVideos, downloadReels, downloadStories, downloadMenu, downloadBesideShare, exportLists, exportEventIcs, tapToPlay, pauseOffscreenVideos, limitHdr, resumeVideos,
   keepSpeed, keepVolume, holdForSpeed, pictureInPicture, frameStep, keepControls, videoQuality, rememberWatched, hideVideoSuggestions,
   forceDarkMode, calmTheme, amoledTheme, accentColor, systemFont, systemEmoji, noTransitions, hideTabs, pinTabs, hideTabBadges, hideNewMessageButton, hideFooterLinks, hideActiveDots, plainerPages, hideParts, widerFeed, screenshotMode,
   menuEntry, hideMenuPromotions, hideMetaUpsells, hidePromotions, dismissLoginWall, blockInstantGamesAds,
