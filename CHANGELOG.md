@@ -2,6 +2,7 @@
 
 ## v0.0.73 (2027-01-01, unreleased)
 
+* Hide sponsored posts takes the Sponsored box out of Home's right column under the `sillTablets` list Facebook started using on 2026-12-24 too, and a column that carries its boxes in more than one list gets every one of them cleaned, where only the first was before.
 * Export lists finds the Pages on your Friends tab when you have no friends on Facebook, where it drew them and still said "0 on this list". They don't go into the friends snapshot, so Pages you unfollow never show up as friends who left. A new option, Save .txt with names only, writes one name per line with no links (#21).
 * Pressing View replies or View more comments under a comment no longer throws a post's comments back to the top. Keep your place in comments is a new switch under Comments, on to start: for a few seconds after you press a button among the comments, a big jump back up that you didn't make is undone, and you land on the comment you were reading. Your own scrolling always wins, and picking another comment order still starts the list over.
 * Export event to .ics is a new switch under Downloads. On Facebook event pages (`/events/<id>`), it adds an Export .ics button that generates and downloads a local RFC 5545 calendar file from Relay or page metadata with a clean event URL and no external requests.

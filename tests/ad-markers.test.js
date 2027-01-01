@@ -95,6 +95,12 @@ const SAMPLES = {
       { __typename: 'BirthdaysSideFeedUnit' },
     ],
   }),
+  AdsSideFeedSillTablets: () => ({
+    sillTablets: [
+      { __typename: 'RotatedSideAdUnit', item_collection: { nodes: [{ sponsored_data: { ad_id: '3' }, id: 'ad-3' }] } },
+      { __typename: 'ContactsSideFeedUnit' },
+    ],
+  }),
   // The same capture's Friend requests box, under viewer.side_feed.
   FriendingRequestsSideFeedUnit: () => ({
     nodes: [{ __typename: 'FriendingRequestsSideFeedUnit', is_hidden: false, highlighted_requests: [{ id: 'r1', is_seen: false, user: { id: '1' } }] }],
@@ -773,15 +779,15 @@ test("today's canary comes back whole under every padding key, and with the rena
     }
   }
   // The same parse still takes real ads under qrz_ctx_seg, rotated typenames with lbl_adv_iden,
-  // and rotated right-rail containers (sdieFede, gutterPanes, sideFeed, paneTiles).
+  // and rotated right-rail containers (sdieFede, gutterPanes, sideFeed, paneTiles, sillTablets).
   const byLbl = edge2026('ad-by-lbl', {}, { zzz_ad_obj: { __typename: 'RenamedAdInfo', lbl_adv_iden: 'abc' } });
   const page = {
     data: {
       viewer: {
         news_feed: { edges: [edge2026('fine'), SAMPLES.pso_tad_rens(), SAMPLES.qrz_ctx_seg(), SAMPLES['ad data'](), byLbl] },
         sdieFede: { paneTiles: [{ __typename: 'RotatedUnit', item_collection: { nodes: [{ sponsored_data: { ad_id: '7' } }] } }, { __typename: 'BirthdaysSideFeedUnit' }] },
-        gutterPanes: { paneTiles: [{ __typename: 'AdsSideFeedUnit' }, { __typename: 'EventsSideFeedUnit' }] },
-        sideFeed: { nodes: [{ __typename: 'OtherUnit', ads: { nodes: [{ sponsored_data: { ad_id: '8' } }] } }, { __typename: 'ContactsSideFeedUnit' }] },
+        gutterPanes: { paneTiles: [{ __typename: 'AdsSideFeedUnit' }, { __typename: 'EventsSideFeedUnit' }], sillTablets: [{ __typename: 'EventsSideFeedUnit' }, { __typename: 'BirthdaysSideFeedUnit', ads: { nodes: [{ id: 'not-an-ad' }] } }] },
+        sideFeed: { nodes: [{ __typename: 'OtherUnit', ads: { nodes: [{ sponsored_data: { ad_id: '8' } }] } }, { __typename: 'ContactsSideFeedUnit' }], sillTablets: [{ __typename: 'TabletUnit', item_collection: { nodes: [{ sponsored_data: { ad_id: '9' } }] } }, { __typename: 'ContactsSideFeedUnit' }] },
       },
     },
   };
@@ -790,5 +796,7 @@ test("today's canary comes back whole under every padding key, and with the rena
   assert.deepEqual(out.data.viewer.sdieFede.paneTiles.map((unit) => unit.__typename), ['BirthdaysSideFeedUnit']);
   assert.deepEqual(out.data.viewer.gutterPanes.paneTiles.map((unit) => unit.__typename), ['EventsSideFeedUnit']);
   assert.deepEqual(out.data.viewer.sideFeed.nodes.map((unit) => unit.__typename), ['ContactsSideFeedUnit']);
+  assert.deepEqual(out.data.viewer.sideFeed.sillTablets.map((unit) => unit.__typename), ['ContactsSideFeedUnit'], 'an ad under sillTablets is dropped');
+  assert.deepEqual(out.data.viewer.gutterPanes.sillTablets.map((unit) => unit.__typename), ['EventsSideFeedUnit', 'BirthdaysSideFeedUnit'], 'organic sillTablets stay');
   net.teardown();
 });

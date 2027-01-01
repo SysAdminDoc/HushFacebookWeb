@@ -244,13 +244,17 @@ export function hasAiLabel(story) {
 }
 
 // Home's right column (live 2026-10-21; rotated container shapes tracked via AdGuard 2409b8d7
-// on 2026-12-21): viewer.{auxColumnUnits,sdieFede,gutterPanes,sideFeed}.{nodes,paneTiles} lists
+// on 2026-12-21, sillTablets via d8ebf772 on 2026-12-24):
+// viewer.{auxColumnUnits,sdieFede,gutterPanes,sideFeed}.{nodes,paneTiles,sillTablets} lists
 // its boxes in order, an AdsSideFeedUnit (or a renamed unit holding item_collection/ads nodes
 // with sponsored_data.ad_id) for the Sponsored box and a FriendingRequestsSideFeedUnit for
 // Friend requests. Without the ad unit in the list Facebook draws the column the way it does for
 // someone it has no ads for.
 const SIDE_AD_TYPENAME = 'AdsSideFeedUnit';
 const SIDE_AD_LISTS = ['item_collection', 'ads'];
+// A container can hold more than one of these lists, and the walk stops at the first row that
+// matches it, so each right-column row cleans all of them.
+const SIDE_COLUMN_LISTS = ['nodes', 'paneTiles', 'sillTablets'];
 const isSideAdUnit = (value) => isObject(value) && (
   value.__typename === SIDE_AD_TYPENAME
   || SIDE_AD_LISTS.some((key) => {
@@ -389,6 +393,7 @@ export const AD_MARKERS = [
     match: (value) => Array.isArray(value.nodes) && value.nodes.some(isSideAdUnit),
     action: 'drop-items',
     list: 'nodes',
+    lists: SIDE_COLUMN_LISTS,
     drop: isSideAdUnit,
   },
   {
@@ -401,6 +406,20 @@ export const AD_MARKERS = [
     match: (value) => Array.isArray(value.paneTiles) && value.paneTiles.some(isSideAdUnit),
     action: 'drop-items',
     list: 'paneTiles',
+    lists: SIDE_COLUMN_LISTS,
+    drop: isSideAdUnit,
+  },
+  {
+    id: 'AdsSideFeedSillTablets',
+    feature: 'hideSponsoredPosts',
+    surface: "Home's right column (rotated sillTablets container)",
+    seen: 'not yet on the test account; AdguardTeam/AdguardFilters d8ebf772 (2026-12-24) added sillTablets beside nodes and paneTiles',
+    text: ['"sillTablets":'],
+    kind: 'object',
+    match: (value) => Array.isArray(value.sillTablets) && value.sillTablets.some(isSideAdUnit),
+    action: 'drop-items',
+    list: 'sillTablets',
+    lists: SIDE_COLUMN_LISTS,
     drop: isSideAdUnit,
   },
   {
@@ -1012,7 +1031,7 @@ export function pruneAds(doc, rows = AD_MARKERS, report, keep, aside) {
     if (row.action === 'empty-list') {
       for (const [key, empty] of Object.entries(row.empty)) if (key in value) value[key] = Array.isArray(empty) ? [] : empty;
     } else if (row.action === 'drop-items') {
-      value[row.list] = value[row.list].filter((item) => !row.drop(item));
+      for (const key of row.lists ?? [row.list]) if (Array.isArray(value[key])) value[key] = value[key].filter((item) => !row.drop(item));
     } else {
       for (const key of DROPPED_BY[row.action]) delete value[key];
     }
