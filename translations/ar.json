@@ -1093,6 +1093,7 @@
   "has a group inside a look-behind": "يحتوي على مجموعة داخل نظرة خلفية (look-behind)",
   "hashtag pages": "صفحات الهاشتاغ",
   "invalid watched-history operation": "عملية غير صالحة على سجل الفيديوهات التي شاهدتها",
+  "is too complex": "معقّد أكثر من اللازم",
   "isn't a valid pattern": "ليس نمطًا صالحًا",
   "it took too long": "استغرق وقتًا طويلًا جدًا",
   "it went past the transfer limit. Try a lower quality": "تجاوز حد النقل. جرّب جودة أقل",

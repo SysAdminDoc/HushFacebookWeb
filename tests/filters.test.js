@@ -96,6 +96,16 @@ test('re: lines give the answers the browser RegExp gave, Unicode and case inclu
   }
 });
 
+test('a re: line too complex to run safely is skipped with its reason, and the lines around it still work', () => {
+  const words = Array.from({ length: 300 }, (_, i) => `keyword${i.toString(36)}x`);
+  const wide = Array.from({ length: 1000 }, (_, i) => `w${i}z`);
+  const { rules, errors } = compileFilters(`re:\\b(?:${words.join('|')})\\b\nre:(?:${wide.join('|')})\nplain words`);
+  assert.deepEqual(errors.map(({ line, reason }) => [line, reason]), [[2, 'is too complex']]);
+  assert.deepEqual(rules.map((rule) => rule.line), [1, 3], 'a 300-word alternation still compiles');
+  assert.ok(firstMatch(rules, ['a post about keyword7x today']));
+  assert.ok(firstMatch(rules, ['some plain words here']));
+});
+
 test('\\Z in a re: line is the end of the text, as Chrome 160 reads it, and stays a letter inside [...]', () => {
   const { rules, errors } = compileFilters(['re:sponsored\\Z', 're:[\\Z]ebra', 're:back\\\\Z'].join('\n'));
   assert.deepEqual(errors, []);

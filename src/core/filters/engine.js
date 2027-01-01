@@ -78,14 +78,23 @@ function reasonFor(message) {
   return "isn't a valid pattern";
 }
 
+// A search takes up to (text length x programSize()) steps, and a settings file restored from
+// someone else can carry 1 MB of lines, so a program past this is refused (re2js 2.13's README
+// gives the same number for patterns from an untrusted source). 300 words in one alternation
+// come to about 900; the worst pattern of 2,000 takes about 26 ms on a 5,000-letter post.
+const MAX_PROGRAM = 2000;
+
 // Throws an Error whose message is the reason, with RE2's own error as its cause.
 function regexFor(source) {
   if (NAMED_BACKREF.test(source)) throw new Error('refers back to a group');
+  let re;
   try {
-    return RE2JS.compile(RE2JS.translateRegExp(endOfText(source)), RE_FLAGS);
+    re = RE2JS.compile(RE2JS.translateRegExp(endOfText(source)), RE_FLAGS);
   } catch (error) {
     throw new Error(reasonFor(error.message), { cause: error });
   }
+  if (re.programSize() > MAX_PROGRAM) throw new Error('is too complex');
+  return re;
 }
 
 function phraseRegex(phrase) {

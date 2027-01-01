@@ -1067,6 +1067,7 @@
   "has a group inside a look-behind": "содержит группу внутри просмотра назад",
   "hashtag pages": "страницы хештегов",
   "invalid watched-history operation": "неверная операция с историей просмотров",
+  "is too complex": "слишком сложная",
   "isn't a valid pattern": "не является допустимым шаблоном",
   "it took too long": "слишком долго",
   "it went past the transfer limit. Try a lower quality": "превышен лимит передачи. Выберите качество пониже",
