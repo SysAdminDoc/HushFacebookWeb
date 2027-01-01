@@ -27,6 +27,14 @@
 // Facebook only calls the feed stale after the window lost focus or the tab was hidden, so the
 // block is taken then (and when the switch goes on) and let go when it goes off (holdHomeRefresh).
 //
+// The groups feed (/groups/feed/) has a refresh of its own, useGroupsCometCrossFeedRefresh,
+// which waits for an hour of inactivity and then calls the refreshHandler it was given, reloading
+// the list in place and scrolling it to the top (Feed Sanity's live notes, 2026-11-21 and
+// 2026-12-23). The hook keeps the handler it mounted with, so the one it's handed is wrapped
+// (holdGroupsRefresh) and asks the switch when it's called rather than when it's handed over.
+// Loaders read the hook off the module's exports after its factory runs, so the wrap goes on
+// right there.
+//
 // The limits module reads Facebook's experiment values as it runs, so the script takes its
 // exports once Facebook's own code has run it and never asks for it (afterModuleRuns). Asked for
 // early it threw and left Feeds on the splash screen (live 2026-10-11). The route check reads
@@ -40,6 +48,7 @@ import { afterModuleRuns, whenModule } from '../../core/modules.js';
 
 export const CONSTANTS = 'CometFeedStalenessConstantsEntryPointVariables';
 export const ROUTES = 'CometReturnToFeedRouteUtils';
+export const GROUPS_REFRESH = 'useGroupsCometCrossFeedRefresh';
 export const LIMITS = ['FEED_STALE_TIMEOUT', 'FEED_VISIBILITY_TIMEOUT', 'FEED_STALE_PUSH_VIEW_TIMEOUT'];
 export const NEVER = 2 ** 31 - 1;
 
@@ -74,6 +83,35 @@ export function holdRouteCheck(exports, enabled) {
     return enabled() ? false : original.apply(this, args);
   };
   Object.defineProperty(exports, 'isRouteEligible', { ...own, value: held });
+  return true;
+}
+
+// The groups feed's refresh hook, handed a refreshHandler that does nothing while the switch is
+// on (and counts it with stopped()). The same handler always gets the same stand-in, so the hook
+// sees no new function on each draw. Whether it could be held.
+export function holdGroupsRefresh(exports, enabled, stopped) {
+  const own = exports && typeof exports === 'object' ? Object.getOwnPropertyDescriptor(exports, 'default') : null;
+  if (!own || typeof own.value !== 'function' || !(own.writable || own.configurable)) return false;
+  const original = own.value;
+  const standIns = new WeakMap();
+  const standIn = (handler) => {
+    let held = standIns.get(handler);
+    if (!held) {
+      held = function refreshHandler(...args) {
+        if (!enabled()) return handler.apply(this, args);
+        stopped?.();
+        return undefined;
+      };
+      standIns.set(handler, held);
+    }
+    return held;
+  };
+  const hook = function useGroupsCometCrossFeedRefresh(props, ...rest) {
+    const handler = props && typeof props === 'object' ? props.refreshHandler : undefined;
+    if (typeof handler !== 'function') return original.call(this, props, ...rest);
+    return original.call(this, { ...props, refreshHandler: standIn(handler) }, ...rest);
+  };
+  Object.defineProperty(exports, 'default', { ...own, value: hook });
   return true;
 }
 
@@ -202,12 +240,13 @@ export default {
   section: 'reading',
   android: 'Block background-return feed refresh',
   title: 'Keep your place in the feed',
-  description: 'Keeps you where you were when Facebook would reload Home from the top or move you back to Home. Facebook reloads Home when you come back after a couple of minutes in another tab or ten minutes away from the computer, and going back from a post or its comments can refresh it too. After half an hour away Facebook also moves you from a group, Marketplace or search to Home.',
+  description: 'Keeps you where you were when Facebook would reload Home from the top or move you back to Home. Facebook reloads Home when you come back after a couple of minutes in another tab or ten minutes away from the computer, and going back from a post or its comments can refresh it too. After half an hour away Facebook also moves you from a group, Marketplace or search to Home. Your groups feed stays put too when Facebook would refresh it after an hour away.',
   default: false,
   needsPage: true,
 
   setup({ win, doc, settings, enabled, diagnostics, log, markUnavailable, keepTab }) {
-    const state = { home: WAITING, pages: WAITING, limits: WAITING };
+    const state = { home: WAITING, pages: WAITING, limits: WAITING, groups: WAITING };
+    let groupRefreshesStopped = 0;
     let started = false;
     const start = () => {
       if (started || !enabled()) return;
@@ -228,6 +267,15 @@ export default {
         if (!held) log?.warn("Keep your place in the feed couldn't find Facebook's return to Home check. Facebook's code has changed.");
         diagnostics?.changed();
       }, { log });
+      afterModuleRuns(win, GROUPS_REFRESH, (exports) => {
+        const held = holdGroupsRefresh(exports, enabled, () => {
+          groupRefreshesStopped++;
+          diagnostics?.changed();
+        });
+        state.groups = held ? 'held' : "not held, Facebook's code has changed";
+        if (!held) log?.warn("Keep your place in the feed couldn't find Facebook's groups feed refresh. Facebook's code has changed.");
+        diagnostics?.changed();
+      }, { log });
     };
     // Facebook's modules are left alone until the switch is first turned on.
     start();
@@ -240,6 +288,10 @@ export default {
     diagnostics?.add('Return refresh on Home', () => (started ? `${state.home}${block.held() ? ', feed refresh blocked' : ''}` : 'switch off'), shareable);
     diagnostics?.add("Facebook's refresh limits on Home", () => (started ? state.limits : 'switch off'), shareable);
     diagnostics?.add('Return to Home from other pages', () => (started ? state.pages : 'switch off'), shareable);
+    diagnostics?.add('Return refresh on the groups feed', () => {
+      if (!started) return 'switch off';
+      return groupRefreshesStopped ? `${state.groups}, ${groupRefreshesStopped} stopped` : state.groups;
+    }, shareable);
     // The userscript has no tab to keep.
     if (keepTab) {
       const tab = holdTab({ win, doc, enabled, keepTab, log, changed: () => diagnostics?.changed() });

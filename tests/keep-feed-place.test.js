@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import keepFeedPlace, { CONSTANTS, LIMITS, NEVER, ROUTES, holdHomeRefresh, holdLimits, holdRouteCheck, homeRefreshOf } from '../src/features/feed/keep-feed-place.js';
+import keepFeedPlace, { CONSTANTS, GROUPS_REFRESH, LIMITS, NEVER, ROUTES, holdHomeRefresh, holdLimits, holdRouteCheck, homeRefreshOf } from '../src/features/feed/keep-feed-place.js';
 import { testWindow } from './helpers/dom.js';
 import { afterModuleRuns, whenModule } from '../src/core/modules.js';
 import { english } from '../src/core/i18n.js';
@@ -249,7 +249,7 @@ test("Back from a post's comments keeps Home where it was, even on an account Fa
   assert.equal(reloadsOnClose(limits, 24 * HOUR), false);
   // A copied report shows the account's own limits next to whether they're held.
   assert.equal(run.row("Facebook's refresh limits on Home"), 'away 600 s, hidden 120 s, after a post closes 5 s');
-  assert.deepEqual([...run.shared].sort(), ["Facebook's refresh limits on Home", 'Return refresh on Home', 'Return to Home from other pages']);
+  assert.deepEqual([...run.shared].sort(), ["Facebook's refresh limits on Home", 'Return refresh on Home', 'Return refresh on the groups feed', 'Return to Home from other pages']);
   run.turn(false);
   assert.equal(limits.FEED_STALE_PUSH_VIEW_TIMEOUT, 5 * 1e3, "Facebook's own limit is back with the switch off");
   assert.equal(reloadsOnClose(limits, 7 * 1e3), true);
@@ -267,6 +267,41 @@ test('a group, Marketplace or search stays put after half an hour away with the 
   assert.equal(sendsHome(routes, 'comet.profile', HOUR), false, 'a route Facebook never moves stays that way');
   assert.equal(routes.isRouteEligible.call(routes, 'comet.marketplace.home'), true);
   assert.equal(run.row('Return to Home from other pages'), 'held');
+});
+
+// useGroupsCometCrossFeedRefresh as Feed Sanity's live notes describe it (2026-11-21, 12-23): a
+// hook that keeps the refreshHandler it mounted with and calls it after an hour of inactivity,
+// reloading /groups/feed/ in place.
+function groupsFeed(fb) {
+  const mounted = [];
+  fb.define(GROUPS_REFRESH, (exports) => {
+    exports.default = function useGroupsCometCrossFeedRefresh({ refreshHandler }) {
+      mounted.push(refreshHandler);
+    };
+  });
+  return {
+    mounted,
+    draw: (refreshHandler) => fb.require(GROUPS_REFRESH).default({ refreshHandler }),
+    hourAway: () => mounted[0](),
+  };
+}
+
+test('the groups feed stays put after an hour away with the switch on, and refreshes with it off', () => {
+  const run = start();
+  const feed = groupsFeed(run.fb);
+  assert.equal(run.row('Return refresh on the groups feed'), WAITING);
+  const refreshes = [];
+  const refresh = () => refreshes.push('refresh');
+  feed.draw(refresh);
+  feed.draw(refresh);
+  assert.equal(feed.mounted[0], feed.mounted[1], 'the hook sees the same handler on every draw');
+  assert.equal(run.fb.asked.includes(GROUPS_REFRESH), false, 'the module is never asked for');
+  feed.hourAway();
+  assert.deepEqual(refreshes, []);
+  assert.equal(run.row('Return refresh on the groups feed'), 'held, 1 stopped');
+  run.turn(false);
+  feed.hourAway();
+  assert.deepEqual(refreshes, ['refresh'], "the handler it mounted with works again with the switch off");
 });
 
 test("Facebook's modules are left alone until the switch is first turned on", () => {
