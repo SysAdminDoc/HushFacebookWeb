@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.73 (2027-01-01, unreleased)
+## v0.0.74 (2027-01-01, unreleased)
 
 * Keep your place in the feed also holds Facebook's own refresh block on Home when you switch tabs or windows, the one its videos use while they play. Home used to reload from the top anyway when it had drawn before the switch's setting arrived, which happens in the extension, or when you turned the switch on partway through a visit.
 * Hide sponsored posts takes the Sponsored box out of Home's right column under the `sillTablets` list Facebook started using on 2026-12-24 too, and a column that carries its boxes in more than one list gets every one of them cleaned, where only the first was before.
