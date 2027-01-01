@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.76 (2027-01-01, unreleased)
+## v0.0.77 (2027-01-01, unreleased)
 
 * Keep your place in the feed keeps your groups feed where it was too. Facebook reloads that list in place and scrolls it back to the top when you come back after an hour away. Diagnostics counts each refresh it stopped.
 * **Docs:** The install steps say what to do when Chrome downloads the userscript instead of handing it to your manager, which newer Chrome versions can do.
