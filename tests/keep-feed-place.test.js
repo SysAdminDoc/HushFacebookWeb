@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import keepFeedPlace, { CONSTANTS, LIMITS, NEVER, ROUTES, holdLimits, holdRouteCheck } from '../src/features/feed/keep-feed-place.js';
+import keepFeedPlace, { CONSTANTS, LIMITS, NEVER, ROUTES, holdHomeRefresh, holdLimits, holdRouteCheck, homeRefreshOf } from '../src/features/feed/keep-feed-place.js';
+import { testWindow } from './helpers/dom.js';
 import { afterModuleRuns, whenModule } from '../src/core/modules.js';
 import { english } from '../src/core/i18n.js';
 
@@ -635,4 +636,51 @@ test('the userscript has no tab to keep and shows no row for it', () => {
   assert.equal(run.rows.has(TAB_ROW), false);
   run.leave(false);
   assert.deepEqual(run.asked, []);
+});
+
+// Home's feed as React leaves it: [role=feed] carries its fiber, and the CometHomeRefreshContext
+// provider a few fibers up holds the value with blockStaleFeedRefresh (Feed Sanity, 2026-12-22).
+function homeFeed(win, taken) {
+  const feed = win.document.createElement('div');
+  feed.setAttribute('role', 'feed');
+  const value = {
+    refreshHandler() {},
+    blockStaleFeedRefresh() {
+      const block = { disposed: false, dispose() { block.disposed = true; } };
+      taken.push(block);
+      return block;
+    },
+  };
+  feed['__reactFiber$x1'] = { memoizedProps: { role: 'feed' }, return: { memoizedProps: {}, return: { memoizedProps: { value }, return: null } } };
+  win.document.body.append(feed);
+  return feed;
+}
+
+test("a Home feed that copied Facebook's limits before the switch was known gets a refresh block when the window loses focus", () => {
+  const win = testWindow('https://www.facebook.com/');
+  const taken = [];
+  const state = { on: false };
+  const feed = homeFeed(win, taken);
+  assert.equal(typeof homeRefreshOf(win.document)?.blockStaleFeedRefresh, 'function');
+  const hold = holdHomeRefresh({ win, doc: win.document, enabled: () => state.on });
+  win.dispatchEvent(new win.Event('blur'));
+  assert.equal(taken.length, 0, 'nothing is taken with the switch off');
+  state.on = true;
+  hold.sync();
+  assert.equal(taken.length, 1, 'turning the switch on takes the block');
+  win.dispatchEvent(new win.Event('blur'));
+  win.document.dispatchEvent(new win.Event('visibilitychange'));
+  assert.equal(taken.length, 1, 'one block per feed');
+  feed.remove();
+  const next = homeFeed(win, taken);
+  next.dispatchEvent(new win.FocusEvent('blur'));
+  assert.equal(taken.length, 1, "a field losing focus isn't the window leaving");
+  win.document.dispatchEvent(new win.Event('visibilitychange'));
+  assert.deepEqual(taken.map((block) => block.disposed), [true, false], 'a new Home feed gets its own block and the old one goes');
+  assert.equal(hold.held(), true);
+  state.on = false;
+  hold.sync();
+  assert.deepEqual(taken.map((block) => block.disposed), [true, true], 'turning the switch off lets go');
+  assert.equal(hold.held(), false);
+  win.happyDOM.close();
 });

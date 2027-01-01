@@ -15,10 +15,17 @@
 //                                      other pages to Home after 1800 s away, with a "Pick up
 //                                      where you left off" toast, for the routes
 //                                      CometReturnToFeedRouteUtils.isRouteEligible names
-// Each of them reads the limits and the route check off the module's exports when it fires.
-// So while the switch is on the three limits read as the longest delay a timer takes, and the
+// While the switch is on the three limits read as the longest delay a timer takes, and the
 // route check answers no. Not Infinity: the opened-post limit is a setTimeout delay too, and a
 // timer given Infinity fires at once. A manual refresh (the Home button) isn't touched.
+//
+// The two Home hooks copy the limits when they render (Feed Sanity's notes, 2026-12-22), so a
+// Home drawn before the switch was known keeps Facebook's own: the extension reads its settings
+// a moment after the page starts, and a switch turned on mid-visit comes later still. For that
+// the Home feed's CometHomeRefreshContext hands out blockStaleFeedRefresh(), which Facebook's
+// videos take while they play and the feed checks when it's about to refresh, mounted or not.
+// Facebook only calls the feed stale after the window lost focus or the tab was hidden, so the
+// block is taken then (and when the switch goes on) and let go when it goes off (holdHomeRefresh).
 //
 // The limits module reads Facebook's experiment values as it runs, so the script takes its
 // exports once Facebook's own code has run it and never asks for it (afterModuleRuns). Asked for
@@ -68,6 +75,60 @@ export function holdRouteCheck(exports, enabled) {
   };
   Object.defineProperty(exports, 'isRouteEligible', { ...own, value: held });
   return true;
+}
+
+// The Home feed's refresh controls: the value of the context provider above [role=feed] that
+// carries blockStaleFeedRefresh. null when no Home feed is drawn (other feeds have none).
+const FIBER_PREFIX = '__reactFiber$';
+const MAX_FIBER_DEPTH = 80;
+export function homeRefreshOf(doc) {
+  for (const feed of doc?.querySelectorAll?.('[role="feed"]') ?? []) {
+    const key = Object.keys(feed).find((name) => name.startsWith(FIBER_PREFIX));
+    let fiber = key ? feed[key] : null;
+    for (let depth = 0; fiber && typeof fiber === 'object' && depth < MAX_FIBER_DEPTH; depth++, fiber = fiber.return) {
+      const value = fiber.memoizedProps?.value;
+      if (value && typeof value === 'object' && typeof value.blockStaleFeedRefresh === 'function') return value;
+    }
+  }
+  return null;
+}
+
+// Holds one block on the Home feed drawn now while the switch is on. A new feed (another
+// visit to Home) gets its own block and the old one is let go. held() is for Diagnostics.
+export function holdHomeRefresh({ win, doc, enabled, log }) {
+  let hold = null; // { block, blocker }
+  const release = () => {
+    const blocker = hold?.blocker;
+    hold = null;
+    try {
+      blocker?.dispose?.();
+    } catch (error) {
+      log?.warn("Keep your place in the feed couldn't let go of Facebook's refresh block.", error);
+    }
+  };
+  const take = () => {
+    if (!enabled()) {
+      release();
+      return;
+    }
+    const block = homeRefreshOf(doc)?.blockStaleFeedRefresh;
+    if (typeof block !== 'function' || block === hold?.block) return;
+    release();
+    try {
+      const blocker = block();
+      hold = blocker && typeof blocker === 'object' ? { block, blocker } : null;
+    } catch (error) {
+      log?.warn("Keep your place in the feed couldn't block Facebook's Home refresh.", error);
+    }
+  };
+  // Capturing on the window also hears every field that loses focus: only the window's own
+  // blur and the tab being hidden count.
+  const onLeave = (event) => {
+    if (event.target === win || event.target === doc) take();
+  };
+  win.addEventListener?.('blur', onLeave, true);
+  win.addEventListener?.('visibilitychange', onLeave, true);
+  return { sync: take, held: () => Boolean(hold) };
 }
 
 const WAITING = "Facebook's code isn't loaded yet";
@@ -171,9 +232,12 @@ export default {
     // Facebook's modules are left alone until the switch is first turned on.
     start();
     settings?.subscribe(start);
+    const block = holdHomeRefresh({ win, doc, enabled, log });
+    block.sync();
+    settings?.subscribe(() => block.sync());
     // Only the script's own words and Facebook's timer lengths, so a report carries them.
     const shareable = { shareable: true };
-    diagnostics?.add('Return refresh on Home', () => (started ? state.home : 'switch off'), shareable);
+    diagnostics?.add('Return refresh on Home', () => (started ? `${state.home}${block.held() ? ', feed refresh blocked' : ''}` : 'switch off'), shareable);
     diagnostics?.add("Facebook's refresh limits on Home", () => (started ? state.limits : 'switch off'), shareable);
     diagnostics?.add('Return to Home from other pages', () => (started ? state.pages : 'switch off'), shareable);
     // The userscript has no tab to keep.
