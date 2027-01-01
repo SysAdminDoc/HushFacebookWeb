@@ -46,6 +46,27 @@ const RE_FLAGS = RE2JS.CASE_INSENSITIVE | RE2JS.LOOKBEHINDS;
 // that quietly matches something else, so it's refused before translating.
 const NAMED_BACKREF = /(?:^|[^\\])(?:\\\\)*\\k</;
 
+// Chrome 160 reads \Z as the end of the text (so do Python and PCRE), but translateRegExp turns
+// it into the letter "Z", so "foo\Z" matched "xfooz" and never "foo". Each unescaped \Z outside
+// [...] becomes RE2's own end of text, \z. In a JavaScript class the first unescaped "]" ends it.
+function endOfText(source) {
+  if (!source.includes('\\Z')) return source;
+  let out = '';
+  let inClass = false;
+  for (let at = 0; at < source.length; at++) {
+    const char = source[at];
+    if (char === '\\' && at + 1 < source.length) {
+      const next = source[++at];
+      out += !inClass && next === 'Z' ? '\\z' : char + next;
+      continue;
+    }
+    if (char === '[') inClass = true;
+    else if (char === ']') inClass = false;
+    out += char;
+  }
+  return out;
+}
+
 // Plain words for what RE2 refuses, read after "it": "line 3 is skipped because it looks ahead".
 function reasonFor(message) {
   const detail = String(message).replace(/^error parsing regexp: /, '');
@@ -61,7 +82,7 @@ function reasonFor(message) {
 function regexFor(source) {
   if (NAMED_BACKREF.test(source)) throw new Error('refers back to a group');
   try {
-    return RE2JS.compile(RE2JS.translateRegExp(source), RE_FLAGS);
+    return RE2JS.compile(RE2JS.translateRegExp(endOfText(source)), RE_FLAGS);
   } catch (error) {
     throw new Error(reasonFor(error.message), { cause: error });
   }

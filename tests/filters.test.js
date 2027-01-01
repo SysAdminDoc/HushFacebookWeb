@@ -96,6 +96,16 @@ test('re: lines give the answers the browser RegExp gave, Unicode and case inclu
   }
 });
 
+test('\\Z in a re: line is the end of the text, as Chrome 160 reads it, and stays a letter inside [...]', () => {
+  const { rules, errors } = compileFilters(['re:sponsored\\Z', 're:[\\Z]ebra', 're:back\\\\Z'].join('\n'));
+  assert.deepEqual(errors, []);
+  const [end, inClass, escaped] = rules.map((rule) => [rule]);
+  assert.ok(firstMatch(end, ['Post is sponsored']), 'matches at the end');
+  assert.ok(!firstMatch(end, ['sponsoredz post']) && !firstMatch(end, ['sponsored post']), 'not the letter Z, and not mid-text');
+  assert.ok(firstMatch(inClass, ['zebra']), 'a class keeps its Z');
+  assert.ok(firstMatch(escaped, ['back\\z']) && !firstMatch(escaped, ['back']), 'an escaped backslash before Z is left alone');
+});
+
 // Lines RE2 can't run, in a list that also has lines it can.
 const LEGACY_LIST = [
   're:foo(?!bar)',

@@ -16,6 +16,7 @@
 * The notice that some posts open their comments in Newest shows once in the extension, where it came back on every visit.
 * **Tooling:** Split `extension/background.js` into focused `extension/bg/` modules (`requests`, `storage`, `recovery`, `downloads`, `tabs`, `updates`) bundled directly by `scripts/build.mjs`.
 * A `re:` line in your filters can't freeze Facebook's tab while it's read any more. Hundreds of nested groups used to overflow the stack, and a long run of letter ranges (about 28 KB of them) took seconds to compile. The bundled regular expression engine, re2js, is now 2.13.1.
+* `\Z` at the end of a `re:` filter line means the end of the text again, the way Chrome 160 reads it. It used to be read as the letter Z, so `sponsored\Z` hid posts ending in "sponsoredz" and never ones ending in "sponsored". Inside `[...]` it's still the letter.
 * **Tooling:** The dev-only `ws` (8.23.4) and `minimatch` (11.0.33, through the override) packages are past their December advisories, and `globals` is 17.15.1. `npm audit` reports nothing.
 * **Tooling:** The build packs translation catalogs into one shared English phrase list with per-locale arrays, omits the browser-extension bridge from the userscript bundle, and fails if `dist/hushfacebook-web.user.js` grows past 1.85 MB (staying under Greasy Fork's 2 MB limit).
 
