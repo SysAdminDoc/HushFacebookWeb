@@ -150,6 +150,38 @@ test('the Follow and Join words seen live in six more languages name the button 
   await tick();
 });
 
+// #22: on the Polish feed most suggested posts carry only the "Proponowana dla Ciebie" label
+// by the author's name and no Follow or Join button at all.
+test('the Suggested for you label in the author heading is a suggestion, the same words in the post text or a shared post are not', async () => {
+  const labelled = (n, label, { shared = '', text = '', author = `Author ${n}` } = {}) => `
+  <div class="row"><div aria-posinset="${n}">
+    <h4><span><a href="/author${n}">${author}</a></span>${label ? ` · <span>${label}</span>` : ''}</h4>
+    <a href="/author${n}/posts/pfbid0P${n}">2h</a>
+    <div data-ad-rendering-role="story_message">${text || `Text ${n}`}</div>${shared}
+  </div></div>`;
+  const pl = inLanguage('pl', labelled(1, 'Proponowana dla Ciebie')
+    + labelled(2, '', { text: 'Proponowana dla Ciebie' })
+    + labelled(3, '', { shared: '<div role="article"><h4><a href="/page">Page</a> · <span>Proponowana dla Ciebie</span></h4></div>' })
+    + drawn(4, { label: 'Following' })
+    + labelled(5, '', { author: 'Proponowana dla Ciebie' })
+    + labelled(6, 'Proponowana dla Ciebie · 2 godz.'));
+  assert.deepEqual([...pl.document.querySelectorAll('[aria-posinset]')].map((p) => suggestionButton(p)),
+    ['Suggested', null, null, null, null, 'Suggested'], 'a Page named with the words is not the label');
+  const runPl = started(pl);
+  assert.deepEqual(runPl.hidden(), [true, false, false, false, false, true]);
+  assert.equal(runPl.counted(), 'Suggested 2');
+  runPl.posts.stop();
+
+  const en = inLanguage('en', labelled(1, 'Suggested for you') + labelled(2, 'Proponowana dla Ciebie'));
+  assert.deepEqual([...en.document.querySelectorAll('[aria-posinset]')].map((p) => suggestionButton(p)),
+    ['Suggested', null], 'the label is read in the page\'s language');
+  const runEn = started(en);
+  assert.deepEqual(runEn.hidden(), [true, false]);
+  assert.equal(runEn.counted(), 'Suggested 1');
+  runEn.posts.stop();
+  await tick();
+});
+
 test("in a language with no words here the button after the hidden dot counts: Join after a group's name, Follow once two authors' posts carry the same word", async () => {
   const win = inLanguage('tr', drawn(1, { label: 'Takip Et', badge: true }) + drawn(2, { label: 'Katıl', link: '/groups/123/' }) + drawn(3, { badge: true })
     + drawn(4, { label: 'Öne Çıkar', link: '/mypage' }) + drawn(5, { label: 'Öne Çıkar', link: '/mypage?__cft__[0]=x' }) + drawn(6, { label: 'Takip Et', dot: false }));
