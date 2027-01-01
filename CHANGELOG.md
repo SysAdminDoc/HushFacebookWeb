@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.75 (2027-01-01, unreleased)
+## v0.0.76 (2027-01-01, unreleased)
 
 * Hide suggested posts hides a suggested post that carries only the "Suggested for you" label by the author's name and no Follow or Join button, which was most of them on Polish Facebook. It reads the label in English and Polish so far. Thanks to [AnonBOTpl](https://github.com/AnonBOTpl), who measured it and sent the fix (#22, #25).
 * Hide sponsored posts has one more way to spot an ad that reaches the page: the story Facebook drew the post from says it's an ad, however the label is drawn. It works where the script runs in the page (the extension, and managers that allow it).
