@@ -2,6 +2,7 @@
 
 ## v0.0.74 (2027-01-01, unreleased)
 
+* Hide AI-detected posts also hides a post by the AI content button Facebook started drawing in post headers in late November, for posts whose data comes in a shape the switch doesn't know yet.
 * A `re:` filter line too big to check posts quickly is skipped with the reason "is too complex" (the notice names its line), so a huge line from a restored settings file can't slow every page. A 300-word alternation is well within the limit, and the other lines keep working.
 * Hide sponsored posts also knows an ad by its label's link while Facebook still draws it as a bare `?__cft__` address, before a hover turns it into the ads page, for ads whose label text the page check can't read.
 * Keep your place in the feed also holds Facebook's own refresh block on Home when you switch tabs or windows, the one its videos use while they play. Home used to reload from the top anyway when it had drawn before the switch's setting arrived, which happens in the extension, or when you turned the switch on partway through a visit.

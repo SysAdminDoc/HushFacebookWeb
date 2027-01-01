@@ -12,6 +12,7 @@ import { createPostTracker } from '../src/core/dom/posts.js';
 import { isHidden, normalizeText } from '../src/core/dom/visible-text.js';
 import hideSponsoredPosts from '../src/features/feed/hide-sponsored-posts.js';
 import { adLabel, afterPaint, glyphStrings, isAdsAboutLink, isBareCftLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
+import { hasAiContentButton } from '../src/features/feed/hide-ai-posts.js';
 
 const windows = [];
 afterEach(async () => {
@@ -297,6 +298,17 @@ test("ads link: the bare ?__cft__ query the label's link is drawn as before it's
   assert.ok(isBareCftLink(`?__cft__%5B0%5D=${token}`));
   assert.ok(!isBareCftLink(`?__cft__[0]=${token}&__tn__=-R`), 'a click-surface tag means an ordinary link');
   assert.ok(!isBareCftLink('?__cft__[0]=AZX-short'), 'a short token is an ordinary link');
+});
+
+test("Hide AI-detected posts: the AI content button in a post's header, and nowhere else", () => {
+  const button = '<div role="button" tabindex="0"><span>AI content</span></div>';
+  const first = (win) => win.document.querySelector('[aria-posinset]');
+  assert.equal(hasAiContentButton(first(page(post({ byline: `<a href="/brand/posts/pfbid0P1">2h</a> · ${button}` })))), true);
+  assert.equal(hasAiContentButton(first(page(post()))), false, 'a post without it');
+  assert.equal(hasAiContentButton(first(page(post({ extra: `<div>${button}</div>` })))), false, 'below the post text');
+  assert.equal(hasAiContentButton(first(page(post({ byline: '<div role="button">AI content policy</div>' })))), false, 'the words whole only');
+  const comment = `<div role="article" aria-label="Comment by Pat"><div class="byline">${button}</div></div>`;
+  assert.equal(hasAiContentButton(first(page(post({ byline: comment })))), false, "a comment's own button isn't the post's");
 });
 
 test('an ad button alone is only reported, and never from a group post or a reshare', () => {

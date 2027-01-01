@@ -97,7 +97,7 @@ const within = (element, post, selector) => {
 // Is this element in the post's header: the author row and its byline? With layout, that's
 // the top 115 to 230 px of the post; without (tests, or a post not drawn yet), anything
 // before the post's text or first picture.
-function headerTest(post) {
+export function headerTest(post) {
   const postRect = post.getBoundingClientRect();
   const layout = hasBox(postRect);
   const bodyStart = post.querySelector(BODY_START);
