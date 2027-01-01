@@ -28,17 +28,17 @@
     "acorn": "8.19.2",
     "esbuild": "0.28.2",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "happy-dom": "^21.0.4",
     "playwright": "1.66.1"
   },
   "overrides": {
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.33"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
   },
   "dependencies": {
-    "re2js": "2.12.0"
+    "re2js": "2.13.1"
   }
 }

@@ -50,6 +50,24 @@ test('re: lines answer the same backtracking patterns at once, on short texts an
   assert.equal(result.stdout.trim(), 'ok');
 });
 
+// GHSA-9f37-r769-8qmh (re2js <= 2.12.0): a case-folded range that stops short of the fold table's
+// ends was folded one code point at a time, so a re: line of ~28 KB like this one stalled for
+// seconds while it compiled. Filter lines compile case-insensitively, the path it needs.
+test('re: lines of many case-folded ranges compile at once', () => {
+  const code = `
+    import { compileFilters } from ${JSON.stringify(ENGINE)};
+    const range = '[B-' + String.fromCodePoint(0x1e942) + ']';
+    const { rules, errors } = compileFilters('re:' + range.repeat(2000));
+    if (errors.length) throw new Error(errors[0].message);
+    if (rules.length !== 1) throw new Error('expected one rule');
+    console.log('ok');
+  `;
+  const result = run(code);
+  assert.equal(result.error, undefined, 'RE2JS compiled the folded ranges inside the timeout');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'ok');
+});
+
 test('re: lines with deeply nested groups (300 levels) return a skip error instead of overflowing the stack', () => {
   const code = `
     import { compileFilters } from ${JSON.stringify(ENGINE)};
