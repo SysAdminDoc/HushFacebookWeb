@@ -71,6 +71,8 @@ export function isOwnFriendsKey(key, doc, collection = '', expectedAccount = und
   const liveAccount = accountFromCookie(doc?.cookie);
   const account = expectedAccount === undefined ? liveAccount : expectedAccount;
   if (!account || (expectedAccount !== undefined && liveAccount !== expectedAccount)) return false;
+  // A Friends tab that drew followed Pages (no friends, #21) is no friends list to snapshot.
+  if (typeof collection === 'string' && collection && !collection.endsWith(`:${FRIENDS_NUMBER}`)) return false;
   const owner = match[1];
   if (owner === 'me' || owner === account) return true;
   if (/^\d+$/.test(owner)) return false;
@@ -215,9 +217,11 @@ export function idFromLink(link) {
 // fetches its other tabs' collections (friends, places) in the background, so on the Following
 // list the data also brings friends and places, which only this tells apart. '' when the id
 // isn't one of these.
-// The collection number behind each Friends tab list, live 2026-11-30 (app 2356318349). The
-// Friends tab's other lists (Recently added, Hometown) learn theirs from the cards drawn.
-const SK_COLLECTIONS = { following: '33', followers: '32', friends: '2', friends_all: '2' };
+// The collection numbers each Friends tab list can be, live 2026-11-30 (app 2356318349). The
+// Friends tab's other lists (Recently added, Hometown) learn theirs from the cards drawn. An
+// account with no friends gets the Pages it follows (33) drawn on its Friends tab instead (#21).
+const FRIENDS_NUMBER = '2';
+const SK_COLLECTIONS = { following: ['33'], followers: ['32'], friends: [FRIENDS_NUMBER, '33'], friends_all: [FRIENDS_NUMBER, '33'] };
 
 export function collectionOf(itemId) {
   if (typeof itemId !== 'string' || !itemId) return '';
@@ -284,7 +288,7 @@ export function createListBook({ max = MAX_KNOWN } = {}) {
   const listFor = (key, kind) => {
     let list = lists.get(key);
     if (!list) {
-      list = { kind, entries: new Map(), ids: new Map(), collection: '', number: SK_COLLECTIONS[key.split(':')[2]] ?? '' };
+      list = { kind, entries: new Map(), ids: new Map(), collection: '', numbers: SK_COLLECTIONS[key.split(':')[2]] ?? [] };
       lists.set(key, list);
     }
     return list;
@@ -343,8 +347,8 @@ export function createListBook({ max = MAX_KNOWN } = {}) {
       if (!data) return known.size ? 0 : put(list, card);
       if (data.collection && list.collection && data.collection !== list.collection) return 0;
       // A card from another collection drawn on the same page (Check-ins under Following) can't
-      // name the list when the list's own number is known.
-      if (data.collection && !list.collection && list.number && !data.collection.endsWith(`:${list.number}`)) return 0;
+      // name the list when the list's own numbers are known.
+      if (data.collection && !list.collection && list.numbers.length && !list.numbers.some((number) => data.collection.endsWith(`:${number}`))) return 0;
       let added = 0;
       if (data.collection && !list.collection) {
         list.collection = data.collection;
@@ -560,7 +564,7 @@ export function tabStops(root) {
 }
 
 // The list on screen and its bar. Exported for tests, which hand in timers, now and save.
-export function startExportLists({ win, doc, net, router, diagnostics, actions, storage, log, toast, enabled, settings, timers = TIMERS, now = () => new Date(), save = null }) {
+export function startExportLists({ win, doc, net, router, diagnostics, actions, storage, log, toast, enabled, settings, option = () => false, timers = TIMERS, now = () => new Date(), save = null }) {
   const book = createListBook();
   let seen = new WeakMap();
   let surface = null; // { kind, key, root, scroller }
@@ -752,7 +756,7 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
       return;
     }
     const name = exportFileName(surface.kind, format, now());
-    const body = format === 'csv' ? toCsv(surface.kind, entries) : toTxt(surface.kind, entries);
+    const body = format === 'csv' ? toCsv(surface.kind, entries) : toTxt(surface.kind, entries, { namesOnly: Boolean(option('namesOnly')) });
     try {
       saveBlob(new Blob([body], { type: format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8' }), name);
       toast?.(t('Saved {name}', { name }));
@@ -846,6 +850,9 @@ export default {
   title: 'Export lists',
   description: "Saves the people and Pages you follow, your friends, followers, blocked list or saved items as a .txt or .csv file. Open one of those lists and a small bar comes up with Load all and Save buttons. The links on this card open each list.",
   default: false,
+  options: [
+    { key: 'namesOnly', type: 'toggle', label: 'Save .txt with names only, one per line', default: false },
+  ],
 
   setup(ctx) {
     startExportLists(ctx);

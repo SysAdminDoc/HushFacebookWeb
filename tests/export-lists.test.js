@@ -83,7 +83,7 @@ function fakeRouter(href) {
 }
 
 // The feature on a page, with its rule, toasts and saved files caught.
-function start(win, { href = win.location.href, net = true, on = true, storage = null } = {}) {
+function start(win, { href = win.location.href, net = true, on = true, storage = null, options = {} } = {}) {
   const rules = [];
   const toasts = [];
   const saved = [];
@@ -99,6 +99,7 @@ function start(win, { href = win.location.href, net = true, on = true, storage =
     toast: (message, options) => toasts.push({ message, options }),
     enabled: () => state.on,
     settings: { subscribe() {} },
+    option: (key) => options[key],
     now: () => new Date(2026, 10, 30, 9, 5),
     save: (blob, name) => saved.push({ blob, name }),
   });
@@ -367,6 +368,26 @@ test('a profile following no one shows Check-ins below the list, and they never 
   rule.transform(followingPage(inCollection(203, '104023459634857', 'Dayton, Ohio', 'https://www.facebook.com/pages/Dayton-Ohio/104023459634857')));
   ctl.refresh();
   assert.equal(ctl.book.count(listRoute(FOLLOWING).key), 0);
+});
+
+test('#21: a Friends tab that draws only followed Pages (no friends) lists them, and never snapshots them as friends', async () => {
+  const FRIENDS = 'https://www.facebook.com/profile.php?id=1&sk=friends';
+  const win = page(profileMain(card('https://www.facebook.com/eBotoPH', 'e-Boto') + card('https://www.facebook.com/TheAtlantic', 'The Atlantic')), FRIENDS);
+  const { ctl, rule, saved } = start(win, { options: { namesOnly: true } });
+  rule.transform(followingPage(
+    inCollection(33, '100000000000011', 'e-Boto', 'https://www.facebook.com/eBotoPH'),
+    inCollection(33, '100000000000012', 'The Atlantic', 'https://www.facebook.com/TheAtlantic'),
+    inCollection(203, '104023459634857', 'Dayton, Ohio', 'https://www.facebook.com/pages/Dayton-Ohio/104023459634857'),
+  ));
+  ctl.refresh();
+  const key = listRoute(FRIENDS).key;
+  assert.deepEqual(ctl.book.entries(key).map((entry) => entry.name), ['e-Boto', 'The Atlantic']);
+  assert.equal(ctl.bar.state().count, '2 on this list');
+  assert.match(ctl.book.collection(key), /:33$/);
+  assert.equal(isOwnFriendsKey(key, { cookie: 'c_user=1' }, ctl.book.collection(key)), false, 'followed Pages are no friends snapshot');
+  ctl.bar.press('txt');
+  assert.equal(await saved[0].blob.text(), 'e-Boto\nThe Atlantic\n', 'Names only writes one name per line');
+  assert.equal(toTxt('saved', [{ title: 'Garden tips', link: 'https://www.facebook.com/x' }], { namesOnly: true }), 'Garden tips\n');
 });
 
 test('Save with nothing on the list says so and saves nothing', () => {

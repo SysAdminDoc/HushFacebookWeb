@@ -742,6 +742,7 @@
   "Save": "حفظ",
   "Save .csv": "حفظ .csv",
   "Save .txt": "حفظ .txt",
+  "Save .txt with names only, one per line": "حفظ ملف .txt بالأسماء فقط، اسم في كل سطر",
   "Save all photos": "حفظ كل الصور",
   "Save removed ({count})": "حفظ المغادرين ({count})",
   "Save the moments you want to keep.": "احفظ اللحظات التي تريد الاحتفاظ بها.",

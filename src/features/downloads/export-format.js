@@ -52,12 +52,14 @@ export function toCsv(kind, entries) {
 }
 
 // Saved items are a list of links. Everyone else is a name and a link with a tab between them,
-// or the name alone when there's no link (a blocked row read off the page).
-export function toTxt(kind, entries) {
+// or the name alone when there's no link (a blocked row read off the page). namesOnly writes
+// the names (a saved item's title) without links, one per line (#21).
+export function toTxt(kind, entries, { namesOnly = false } = {}) {
   const lines = [];
   for (const entry of entries) {
     const link = oneLine(entry.link);
-    const line = kind === 'saved' ? link : [oneLine(entry.name), link].filter(Boolean).join('\t');
+    const name = oneLine(kind === 'saved' ? entry.title : entry.name);
+    const line = namesOnly ? name : kind === 'saved' ? link : [name, link].filter(Boolean).join('\t');
     if (line) lines.push(line);
   }
   return lines.length ? `${lines.join('\n')}\n` : '';
