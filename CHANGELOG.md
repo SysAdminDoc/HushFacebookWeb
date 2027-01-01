@@ -2,6 +2,7 @@
 
 ## v0.0.72 (2027-01-01, unreleased)
 
+* Pressing View replies or View more comments under a comment no longer throws a post's comments back to the top. Keep your place in comments is a new switch under Comments, on to start: for a few seconds after you press a button among the comments, a big jump back up that you didn't make is undone, and you land on the comment you were reading. Your own scrolling always wins, and picking another comment order still starts the list over.
 * Export event to .ics is a new switch under Downloads. On Facebook event pages (`/events/<id>`), it adds an Export .ics button that generates and downloads a local RFC 5545 calendar file from Relay or page metadata with a clean event URL and no external requests.
 * Download any photo and Download in post menus now offer Save all photos on multi-photo posts and album pages, downloading each full-resolution photo sequentially with pacing and a cancelable progress toast.
 * Story video seekbar is a new switch under Video, Reels and stories. It shows an accessible scrubbable progress slider with elapsed and total time on video stories without modifying Facebook's React tree or triggering Story auto-advance.
