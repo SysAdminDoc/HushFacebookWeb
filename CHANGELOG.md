@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.0.74 (2027-01-01, unreleased)
+## v0.0.75 (2027-01-01, unreleased)
 
 * Hide sponsored posts has one more way to spot an ad that reaches the page: the story Facebook drew the post from says it's an ad, however the label is drawn. It works where the script runs in the page (the extension, and managers that allow it).
 * The Export lists bar can be dragged by its count to anywhere on the screen, and it stays where you drop it until you leave the page. A new option, Number the cards on the list, puts each card's place on the list in a small badge, in the order the file saves them (#21).
