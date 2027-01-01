@@ -34,7 +34,8 @@
 //   glyph order    letters split into spans and shuffled with flex `order`, put back in
 //                  order (live 2026-10-10: the label's letters come scrambled this way, with
 //                  absolutely positioned decoys among them)
-//   ads link       a link to facebook.com/ads/about in the header
+//   ads link       a link to facebook.com/ads/about in the header, or the bare ?__cft__ query
+//                  it's drawn as until it's hovered (isBareCftLink)
 // An ad button (data-ad-rendering-role="cta-...") never hides a post by itself: Pages post
 // with buttons in groups, and reshares carry the original's button. It only corroborates.
 // Labels are matched exactly, never as a substring, and never in headings or the author's
@@ -232,6 +233,16 @@ export function isAdsAboutLink(href, depth = 0) {
   return url.pathname === '/l.php' && depth < 2 && isAdsAboutLink(url.searchParams.get('u'), depth + 1);
 }
 
+// The ad label's link is drawn as a query alone, "?__cft__[0]=<token>", and only turns into
+// facebook.com/ads/about on hover (FCMF sponsored-header.ts, 2026-12). uBO hides a post by a
+// header link whose __cft__ token is 265 characters or more (search) or 290 (feeds). The author's
+// and the time's links keep a path, and the author's carries __tn__ too.
+const BARE_CFT = /^\?__cft__(?:\[0\]|%5B0%5D)=[-\w]{265,}(?:&|$)/i;
+export function isBareCftLink(href) {
+  const text = String(href ?? '').replace(/&amp;/g, '&');
+  return BARE_CFT.test(text) && !/[?&]__tn__=/.test(text);
+}
+
 const GROUP_PAGES = new Set(['category', 'create', 'discover', 'feed', 'for_you', 'joins', 'notifications', 'search']);
 function isGroupLink(href) {
   try {
@@ -298,7 +309,8 @@ export function readAdSignals(post, { labelCache } = {}) {
   }
 
   for (const a of post.querySelectorAll('a[href]')) {
-    if (inHeader(a) && isAdsAboutLink(a.getAttribute('href'))) return { signal: 'ads link', label: 'Ad', corroborated };
+    const href = a.getAttribute('href');
+    if (inHeader(a) && (isAdsAboutLink(href) || isBareCftLink(href))) return { signal: 'ads link', label: 'Ad', corroborated };
   }
 
   return corroborated ? { adButton: true } : null;

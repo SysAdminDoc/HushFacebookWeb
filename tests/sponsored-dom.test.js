@@ -11,7 +11,7 @@ import { createLabelCache } from '../src/core/dom/label-cache.js';
 import { createPostTracker } from '../src/core/dom/posts.js';
 import { isHidden, normalizeText } from '../src/core/dom/visible-text.js';
 import hideSponsoredPosts from '../src/features/feed/hide-sponsored-posts.js';
-import { adLabel, afterPaint, glyphStrings, isAdsAboutLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
+import { adLabel, afterPaint, glyphStrings, isAdsAboutLink, isBareCftLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
 
 const windows = [];
 afterEach(async () => {
@@ -287,6 +287,16 @@ test('ads link: facebook.com/ads/about in the header, straight or through l.php'
   assert.ok(!isAdsAboutLink('https://facebook.com.evil.example/ads/about'));
   assert.ok(!isAdsAboutLink('https://www.facebook.com/ads/manager'));
   assert.ok(!isAdsAboutLink('::nope'));
+});
+
+test("ads link: the bare ?__cft__ query the label's link is drawn as before it's hovered", () => {
+  const token = 'AZX-'.repeat(80);
+  assert.equal(read(page(post({ byline: `<a href="?__cft__[0]=${token}&amp;__xts__"><span aria-hidden="true">·</span></a>` }))).signal, 'ads link');
+  assert.equal(read(page(post({ byline: `<a href="/brand/posts/pfbid0P1?__cft__[0]=${token}&amp;__tn__=%2CO%2CP-R">2h</a>` }))), null, "the time's link keeps its path");
+  assert.equal(read(page(post({ author: `<a href="/brand?__cft__[0]=${token}&amp;__tn__=-UC%2CP-R">Brand</a>` }))), null, "the author's link too");
+  assert.ok(isBareCftLink(`?__cft__%5B0%5D=${token}`));
+  assert.ok(!isBareCftLink(`?__cft__[0]=${token}&__tn__=-R`), 'a click-surface tag means an ordinary link');
+  assert.ok(!isBareCftLink('?__cft__[0]=AZX-short'), 'a short token is an ordinary link');
 });
 
 test('an ad button alone is only reported, and never from a group post or a reshare', () => {

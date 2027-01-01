@@ -2,6 +2,7 @@
 
 ## v0.0.74 (2027-01-01, unreleased)
 
+* Hide sponsored posts also knows an ad by its label's link while Facebook still draws it as a bare `?__cft__` address, before a hover turns it into the ads page, for ads whose label text the page check can't read.
 * Keep your place in the feed also holds Facebook's own refresh block on Home when you switch tabs or windows, the one its videos use while they play. Home used to reload from the top anyway when it had drawn before the switch's setting arrived, which happens in the extension, or when you turned the switch on partway through a visit.
 * Hide sponsored posts takes the Sponsored box out of Home's right column under the `sillTablets` list Facebook started using on 2026-12-24 too, and a column that carries its boxes in more than one list gets every one of them cleaned, where only the first was before.
 * Export lists finds the Pages on your Friends tab when you have no friends on Facebook, where it drew them and still said "0 on this list". They don't go into the friends snapshot, so Pages you unfollow never show up as friends who left. A new option, Save .txt with names only, writes one name per line with no links (#21).
