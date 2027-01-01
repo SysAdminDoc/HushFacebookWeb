@@ -392,7 +392,8 @@ const holdsPicture = (link) => Boolean(link.querySelector('img, image'));
 
 // The person and Page cards drawn in root: a picture link and a name link to the same profile.
 // seen (a WeakMap) skips picture links already read with the same address.
-export function drawnPeople(root, seen = null) {
+// onCard(card) hears each card read, in the order drawn.
+export function drawnPeople(root, seen = null, onCard = null) {
   const found = [];
   const cards = new Set();
   for (const picture of root.querySelectorAll('a[href]')) {
@@ -412,6 +413,7 @@ export function drawnPeople(root, seen = null) {
     if (!nameLink || cards.has(card)) continue;
     cards.add(card);
     seen?.set(picture, href);
+    onCard?.(card);
     found.push({ type: '', id: idFromLink(link), name: text(nameLink.textContent), link, info: infoLine(card, nameLink) });
   }
   return found;
@@ -564,6 +566,16 @@ export function tabStops(root) {
 }
 
 // The list on screen and its bar. Exported for tests, which hand in timers, now and save.
+// The number on each card, drawn by CSS from this attribute (the option #21 asked for).
+export const NUMBER_ATTR = 'data-hfw-list-n';
+const NUMBER_CSS = `[${NUMBER_ATTR}] { position: relative; }
+[${NUMBER_ATTR}]::before {
+  content: attr(${NUMBER_ATTR}); position: absolute; z-index: 1; top: 2px; inset-inline-start: 2px; pointer-events: none;
+  min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px;
+  background: #1877f2; color: #fff; font: 600 11px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+  box-shadow: 0 0 0 2px var(--card-background, #fff);
+}`;
+
 export function startExportLists({ win, doc, net, router, diagnostics, actions, storage, log, toast, enabled, settings, option = () => false, timers = TIMERS, now = () => new Date(), save = null }) {
   const book = createListBook();
   let seen = new WeakMap();
@@ -575,6 +587,9 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
   let total = 0;
   let removedFriends = [];
   let removedForKey = null;
+  // card -> its number on the list on screen, while Number the cards is on.
+  const numbers = new Map();
+  let numbering = false;
   const startAccount = accountFromCookie(doc?.cookie);
   let accountSwitched = false;
 
@@ -620,9 +635,19 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     return { ...here, root: found.dialog, rows: found.fromData ? [] : found.rows, scroller: scrollerOf(found.rows.at(-1).element, found.dialog, win) };
   }
 
+  const numberCard = (card) => {
+    if (numbers.has(card)) return;
+    numbers.set(card, numbers.size + 1);
+    card.setAttribute(NUMBER_ATTR, String(numbers.size));
+  };
+  function clearNumbers() {
+    for (const card of numbers.keys()) card.removeAttribute(NUMBER_ATTR);
+    numbers.clear();
+  }
+
   function readDrawn(list) {
     if (PEOPLE_KINDS.has(list.kind)) {
-      if (list.root) for (const card of drawnPeople(list.root, seen)) book.drawnPerson(list, card);
+      if (list.root) for (const card of drawnPeople(list.root, seen, numbering ? numberCard : null)) book.drawnPerson(list, card);
     } else if (list.kind === 'saved') {
       if (list.root) for (const item of savedItems(list.root)) book.add(list.key, 'saved', item);
     } else {
@@ -643,6 +668,8 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
     if (queued !== null) timers.clear(queued);
     queued = null;
     if (!enabled()) {
+      clearNumbers();
+      numbering = false;
       loader?.cancel();
       if (surface?.kind === 'friends') {
         book.reset(surface.key);
@@ -665,6 +692,13 @@ export function startExportLists({ win, doc, net, router, diagnostics, actions, 
       seen = new WeakMap();
     }
     if (loader?.running() && next?.key !== loadingKey) loader.cancel();
+    const wantNumbers = Boolean(option('numbers'));
+    if (previous?.key !== next?.key || wantNumbers !== numbering) {
+      clearNumbers();
+      // Cards already read are read again, so the ones on screen get their numbers too.
+      if (wantNumbers && !numbering) seen = new WeakMap();
+      numbering = wantNumbers;
+    }
     surface = next;
     if (surface) readDrawn(surface);
     render();
@@ -852,7 +886,9 @@ export default {
   default: false,
   options: [
     { key: 'namesOnly', type: 'toggle', label: 'Save .txt with names only, one per line', default: false },
+    { key: 'numbers', type: 'toggle', label: 'Number the cards on the list', default: false },
   ],
+  css: NUMBER_CSS,
 
   setup(ctx) {
     startExportLists(ctx);

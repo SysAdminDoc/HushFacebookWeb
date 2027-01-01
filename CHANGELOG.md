@@ -2,6 +2,7 @@
 
 ## v0.0.74 (2027-01-01, unreleased)
 
+* The Export lists bar can be dragged by its count to anywhere on the screen, and it stays where you drop it until you leave the page. A new option, Number the cards on the list, puts each card's place on the list in a small badge, in the order the file saves them (#21).
 * Hide AI-detected posts also hides a post by the AI content button Facebook started drawing in post headers in late November, for posts whose data comes in a shape the switch doesn't know yet.
 * A `re:` filter line too big to check posts quickly is skipped with the reason "is too complex" (the notice names its line), so a huge line from a restored settings file can't slow every page. A 300-word alternation is well within the limit, and the other lines keep working.
 * Hide sponsored posts also knows an ad by its label's link while Facebook still draws it as a bare `?__cft__` address, before a hover turns it into the ads page, for ads whose label text the page check can't read.

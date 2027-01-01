@@ -31,7 +31,8 @@ const CSS = `
   backdrop-filter: blur(8px); box-shadow: 0 6px 20px var(--shadow-md);
 }
 .bar[hidden] { display: none; }
-.count { padding: 0 6px; color: var(--subtext); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.count { padding: 0 6px; color: var(--subtext); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; user-select: none; }
+.bar[data-dragging] .count { cursor: grabbing; }
 button {
   min-height: 32px; padding: 7px 11px; border: 1px solid var(--surface1); border-radius: 6px;
   background: var(--surface0); color: var(--text); font: inherit; cursor: pointer;
@@ -49,6 +50,8 @@ button[data-loading="true"] { background: var(--selected); border-color: var(--a
 // Events that stop at the bar's box (see the top).
 // The narrowest room beside a dialog the bar still goes into (two buttons a row).
 const BESIDE_MIN = 240;
+// How close a dropped bar may come to the window's edge.
+const EDGE = 8;
 
 const KEPT_IN = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'touchstart', 'touchend',
   'keydown', 'keypress', 'keyup', 'focusin', 'focusout'];
@@ -60,6 +63,45 @@ export function createListBar({ doc, onLoad, onSave, onSaveRemoved }) {
   let count = null;
   let buttons = null;
   let stopTheme = null;
+  // Where it was dropped, for the rest of the visit (#21: the bar sat over the list).
+  let moved = null;
+
+  // Keeps a dropped bar on screen, the window resized or not.
+  function moveTo(left, top) {
+    const win = doc.defaultView;
+    const { width, height } = bar.getBoundingClientRect();
+    moved = {
+      left: Math.max(EDGE, Math.min(left, win.innerWidth - width - EDGE)),
+      top: Math.max(EDGE, Math.min(top, win.innerHeight - height - EDGE)),
+    };
+    const { style } = bar;
+    style.insetInlineEnd = 'auto';
+    style.bottom = 'auto';
+    style.maxWidth = `${Math.max(BESIDE_MIN, win.innerWidth - 2 * EDGE)}px`;
+    style.left = `${moved.left}px`;
+    style.top = `${moved.top}px`;
+  }
+
+  // Dragged by its count, with the mouse, a pen or a finger.
+  function startDrag(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const rect = bar.getBoundingClientRect();
+    const dx = event.clientX - rect.left;
+    const dy = event.clientY - rect.top;
+    count.setPointerCapture?.(event.pointerId);
+    bar.dataset.dragging = '';
+    const move = (next) => moveTo(next.clientX - dx, next.clientY - dy);
+    const end = () => {
+      count.removeEventListener('pointermove', move);
+      count.removeEventListener('pointerup', end);
+      count.removeEventListener('pointercancel', end);
+      delete bar.dataset.dragging;
+    };
+    count.addEventListener('pointermove', move);
+    count.addEventListener('pointerup', end);
+    count.addEventListener('pointercancel', end);
+  }
 
   function mount() {
     if (host?.isConnected) return;
@@ -78,6 +120,7 @@ export function createListBar({ doc, onLoad, onSave, onSaveRemoved }) {
       bar.hidden = true;
       count = doc.createElement('span');
       count.className = 'count';
+      count.addEventListener('pointerdown', startDrag);
       const make = (role, run) => {
         const button = doc.createElement('button');
         button.type = 'button';
@@ -107,6 +150,10 @@ export function createListBar({ doc, onLoad, onSave, onSaveRemoved }) {
 
   let beside = null;
   function place() {
+    if (moved) {
+      moveTo(moved.left, moved.top);
+      return;
+    }
     const { style } = bar;
     style.removeProperty('top');
     style.removeProperty('bottom');
@@ -191,6 +238,9 @@ export function createListBar({ doc, onLoad, onSave, onSaveRemoved }) {
       place: { bottom: bar?.style.bottom ?? '', maxWidth: bar?.style.maxWidth ?? '' },
     }),
     press: (role) => buttons?.[role]?.click(),
+    // For tests: the count the bar is dragged by, and where it was dropped.
+    grip: () => count,
+    dropped: () => ({ left: bar?.style.left ?? '', top: bar?.style.top ?? '' }),
     remove() {
       if (beside) doc.defaultView.removeEventListener('resize', onResize);
       beside = null;

@@ -9,6 +9,7 @@ import { createActions } from '../src/core/actions.js';
 import { createDiagnostics } from '../src/core/diagnostics.js';
 import { rulesFor } from '../src/core/net/payload.js';
 import exportLists, {
+  NUMBER_ATTR,
   FRIENDS_SNAPSHOT_KEY, LIST_MARKERS, REFRESH_MS, buildFriendsSnapshot, collectionOf, createListBook, diffFriendsSnapshot,
   drawnPeople, findBlockedList, isOwnFriendsKey, listRoute, personLink, readLists,
   sameLabelRows, savedItems, savedLink, scrollerOf, startExportLists, tabStops,
@@ -388,6 +389,46 @@ test('#21: a Friends tab that draws only followed Pages (no friends) lists them,
   ctl.bar.press('txt');
   assert.equal(await saved[0].blob.text(), 'e-Boto\nThe Atlantic\n', 'Names only writes one name per line');
   assert.equal(toTxt('saved', [{ title: 'Garden tips', link: 'https://www.facebook.com/x' }], { namesOnly: true }), 'Garden tips\n');
+});
+
+test('#21: Number the cards puts each card\'s place on it, in the order drawn, and takes the numbers off when turned off', () => {
+  const win = page(profileMain(card('https://www.facebook.com/a.page', 'A Page') + card('https://www.facebook.com/b.page', 'B Page')), FOLLOWING);
+  const options = { numbers: true };
+  const { ctl } = start(win, { net: false, options });
+  ctl.refresh();
+  const numbered = () => [...win.document.querySelectorAll(`[${NUMBER_ATTR}]`)].map((element) => element.getAttribute(NUMBER_ATTR));
+  assert.deepEqual(numbered(), ['1', '2']);
+  win.document.querySelector('.list').insertAdjacentHTML('beforeend', card('https://www.facebook.com/c.page', 'C Page'));
+  ctl.refresh();
+  assert.deepEqual(numbered(), ['1', '2', '3'], 'a card drawn later gets the next number');
+  options.numbers = false;
+  ctl.refresh();
+  assert.deepEqual(numbered(), []);
+  options.numbers = true;
+  ctl.refresh();
+  assert.deepEqual(numbered(), ['1', '2', '3'], 'cards already read get their numbers when it goes back on');
+  assert.match(exportLists.css, new RegExp(`content: attr\\(${NUMBER_ATTR}\\)`));
+});
+
+test('#21: the bar can be dragged by its count, and stays on screen where it is dropped', () => {
+  const win = page(profileMain(card('https://www.facebook.com/a.page', 'A Page')), FOLLOWING);
+  const { ctl } = start(win, { net: false });
+  ctl.refresh();
+  const grip = ctl.bar.grip();
+  const pointer = (type, x, y) => grip.dispatchEvent(new win.PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1 }));
+  pointer('pointerdown', 10, 10);
+  pointer('pointermove', 210, 310);
+  pointer('pointerup', 210, 310);
+  const { left, top } = ctl.bar.dropped();
+  assert.ok(Number.parseFloat(left) >= 8 && Number.parseFloat(top) >= 8, `${left} ${top}`);
+  pointer('pointermove', 5000, 5000);
+  assert.deepEqual(ctl.bar.dropped(), { left, top }, 'moves only while held');
+  pointer('pointerdown', 0, 0);
+  pointer('pointermove', 100000, 100000);
+  pointer('pointerup', 100000, 100000);
+  assert.ok(Number.parseFloat(ctl.bar.dropped().left) <= win.innerWidth - 8, 'never past the window');
+  ctl.refresh();
+  assert.ok(ctl.bar.dropped().left, 'kept where it was dropped as the bar updates');
 });
 
 test('Save with nothing on the list says so and saves nothing', () => {
