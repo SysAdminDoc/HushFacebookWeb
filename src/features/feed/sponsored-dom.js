@@ -36,6 +36,7 @@
 //                  absolutely positioned decoys among them)
 //   ads link       a link to facebook.com/ads/about in the header, or the bare ?__cft__ query
 //                  it's drawn as until it's hovered (isBareCftLink)
+//   feed data      the story React drew the post from says it's an ad (feedUnitIsAd, page mode)
 // An ad button (data-ad-rendering-role="cta-...") never hides a post by itself: Pages post
 // with buttons in groups, and reshares carry the original's button. It only corroborates.
 // Labels are matched exactly, never as a substring, and never in headings or the author's
@@ -243,6 +244,30 @@ export function isBareCftLink(href) {
   return BARE_CFT.test(text) && !/[?&]__tn__=/.test(text);
 }
 
+// In the page's own world a fiber above each feed post holds the story it draws as
+// memoizedProps.feedUnit, with sponsored_data null on every ordinary and suggested post and an
+// object with ad_id on every ad (Feed Sanity's live check, 2026-12-25: 14 fibers up, on Home and
+// the Feeds pages). That's there however the label is drawn. Facebook renames the field per relay
+// provider, so the renamed forms the data rules know count too. The page's expandos can't be seen
+// from content mode, where this finds nothing.
+const FIBER_PREFIX = '__reactFiber$';
+const FEED_UNIT_DEPTH = 24;
+const AD_DATA_FIELDS = ['sponsored_data', 'th_dat_spo', 'pso_tad_rens', 'qrz_ctx_seg'];
+export function feedUnitIsAd(post) {
+  const key = Object.keys(post).find((name) => name.startsWith(FIBER_PREFIX));
+  let fiber = key ? post[key] : null;
+  for (let depth = 0; fiber && typeof fiber === 'object' && depth < FEED_UNIT_DEPTH; depth++, fiber = fiber.return) {
+    const unit = fiber.memoizedProps?.feedUnit;
+    if (!unit || typeof unit !== 'object') continue;
+    // The nearest story above the post is its own; a shared one sits below it.
+    return AD_DATA_FIELDS.some((field) => {
+      const data = unit[field];
+      return Boolean(data) && typeof data === 'object' && Boolean(data.ad_id);
+    });
+  }
+  return false;
+}
+
 const GROUP_PAGES = new Set(['category', 'create', 'discover', 'feed', 'for_you', 'joins', 'notifications', 'search']);
 function isGroupLink(href) {
   try {
@@ -307,6 +332,8 @@ export function readAdSignals(post, { labelCache } = {}) {
     const label = decodeGlyphs(element, layout, memo, lang);
     if (label) return found('glyph order', label);
   }
+
+  if (feedUnitIsAd(post)) return found('feed data', 'ad');
 
   for (const a of post.querySelectorAll('a[href]')) {
     const href = a.getAttribute('href');

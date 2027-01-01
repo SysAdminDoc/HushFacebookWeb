@@ -11,7 +11,7 @@ import { createLabelCache } from '../src/core/dom/label-cache.js';
 import { createPostTracker } from '../src/core/dom/posts.js';
 import { isHidden, normalizeText } from '../src/core/dom/visible-text.js';
 import hideSponsoredPosts from '../src/features/feed/hide-sponsored-posts.js';
-import { adLabel, afterPaint, glyphStrings, isAdsAboutLink, isBareCftLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
+import { adLabel, afterPaint, feedUnitIsAd, glyphStrings, isAdsAboutLink, isBareCftLink, readAdSignals, watchSponsoredPosts } from '../src/features/feed/sponsored-dom.js';
 import { hasAiContentButton } from '../src/features/feed/hide-ai-posts.js';
 
 const windows = [];
@@ -298,6 +298,26 @@ test("ads link: the bare ?__cft__ query the label's link is drawn as before it's
   assert.ok(isBareCftLink(`?__cft__%5B0%5D=${token}`));
   assert.ok(!isBareCftLink(`?__cft__[0]=${token}&__tn__=-R`), 'a click-surface tag means an ordinary link');
   assert.ok(!isBareCftLink('?__cft__[0]=AZX-short'), 'a short token is an ordinary link');
+});
+
+test('feed data: a post with no label whose React story carries ad data is an ad; ordinary and content-mode posts are not', () => {
+  // React's fiber chain above the post, with the story 14 fibers up (Feed Sanity, 2026-12-25).
+  const chain = (feedUnit) => {
+    let fiber = { memoizedProps: { feedUnit } };
+    for (let i = 0; i < 14; i++) fiber = { memoizedProps: {}, return: fiber };
+    return fiber;
+  };
+  const drawn = (feedUnit) => {
+    const win = page(post());
+    const element = win.document.querySelector('[aria-posinset]');
+    if (feedUnit !== undefined) element['__reactFiber$q1'] = chain(feedUnit);
+    return element;
+  };
+  assert.equal(readAdSignals(drawn({ __typename: 'Story', sponsored_data: { ad_id: '6', client_token: 'x' } }))?.signal, 'feed data');
+  assert.equal(feedUnitIsAd(drawn({ __typename: 'Story', pso_tad_rens: { __typename: 'SposnoredDaat', ad_id: '7' } })), true, 'a renamed field');
+  assert.equal(readAdSignals(drawn({ __typename: 'Story', sponsored_data: null })), null, 'an ordinary post');
+  assert.equal(readAdSignals(drawn({ __typename: 'Story', sponsored_data: {} })), null, 'ad data without an ad id');
+  assert.equal(readAdSignals(drawn(undefined)), null, "content mode can't see the page's fibers");
 });
 
 test("Hide AI-detected posts: the AI content button in a post's header, and nowhere else", () => {
