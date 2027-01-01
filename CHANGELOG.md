@@ -2,6 +2,7 @@
 
 ## v0.0.76 (2027-01-01, unreleased)
 
+* **Docs:** The install steps say what to do when Chrome downloads the userscript instead of handing it to your manager, which newer Chrome versions can do.
 * Hide suggested posts hides a suggested post that carries only the "Suggested for you" label by the author's name and no Follow or Join button, which was most of them on Polish Facebook. It reads the label in English and Polish so far. Thanks to [AnonBOTpl](https://github.com/AnonBOTpl), who measured it and sent the fix (#22, #25).
 * Hide sponsored posts has one more way to spot an ad that reaches the page: the story Facebook drew the post from says it's an ad, however the label is drawn. It works where the script runs in the page (the extension, and managers that allow it).
 * The Export lists bar can be dragged by its count to anywhere on the screen, and it stays where you drop it until you leave the page. A new option, Number the cards on the list, puts each card's place on the list in a small badge, in the order the file saves them (#21).

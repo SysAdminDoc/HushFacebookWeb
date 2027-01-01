@@ -25,7 +25,7 @@ There are two ways to run it. They share every feature, so pick one, not both.
 
 1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) in a desktop browser. The bundle targets Chrome or Edge 120 or newer, Firefox 128 or newer, and Safari 17 or newer. Chrome has passed the full live checks. Both managers have passed startup checks on Firefox's signed-out page.
 2. In Chrome 138 or newer, open the manager's extension details and turn on **Allow User Scripts**. Chrome won't run any userscript without it.
-3. Open [hushfacebook-web.user.js](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest/download/hushfacebook-web.user.js) and your manager will offer to install it. It checks for updates on its own.
+3. Open [hushfacebook-web.user.js](https://github.com/SysAdminDoc/HushFacebookWeb/releases/latest/download/hushfacebook-web.user.js) and your manager will offer to install it. It checks for updates on its own. If Chrome only downloads the file, copy the link and paste it into the manager's dashboard instead (Tampermonkey: Utilities, Install from URL; Violentmonkey: the + button, Install from URL).
 
 ### As a Chrome extension
 
