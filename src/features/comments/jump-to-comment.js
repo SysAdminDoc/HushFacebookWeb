@@ -113,7 +113,7 @@ export default {
   id: 'jumpToComment',
   section: 'comments',
   title: 'Go to the comment a link points to',
-  description: 'When a notification or a link opens a post at a comment or a reply, scrolls to that comment and outlines it for a moment, so you can see which one it is.',
+  description: 'Scrolls to the comment or reply a notification or link points to, and outlines it for a moment.',
   default: false,
   webOnly: true,
 
