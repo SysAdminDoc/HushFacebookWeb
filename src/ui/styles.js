@@ -300,8 +300,9 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 :is(.toast-live, .toast-wait):not(:empty) ~ :is(.toast-live, .toast-wait):not(:empty) { margin-top: var(--toast-gap); }
 .toast { display: flex; align-items: center; gap: 8px 16px; max-width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--surface0); border: 1px solid var(--surface1); box-shadow: 0 10px 30px var(--shadow-md); font-size: 14px; overflow-wrap: anywhere; flex-wrap: wrap; animation: rise 0.18s ease-out; }
 .toast span { min-width: 0; flex: 1 1 auto; }
-.toast-icon { width: 18px; height: 18px; fill: var(--red); fill-rule: evenodd; }
-.toast.small .toast-icon { width: 16px; height: 16px; }
+.toast span.with-icon { display: flex; align-items: flex-start; gap: 10px; }
+.toast-icon { width: 18px; height: 18px; margin-top: 1px; fill: var(--red); fill-rule: evenodd; }
+.toast.small .toast-icon { width: 16px; height: 16px; margin-top: 2px; }
 .toast .actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; margin-inline-start: auto; }
 .toast.error { border-color: var(--red); box-shadow: inset calc(var(--flip) * 3px) 0 0 var(--red), 0 10px 30px var(--shadow-md); }
 .toast button { flex: none; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-weight: 600; padding: 4px 8px; transition: background 0.15s ease; }
@@ -413,7 +414,7 @@ nav, main, .log, textarea { scrollbar-width: thin; scrollbar-color: var(--surfac
   /* An svg keeps a color set on itself (the browser's preserve-parent-color), so the pastel icon colors
      would stay on a white Canvas. System colors put them back in the theme. */
   .brand-icon svg { fill: CanvasText; }
-  .nav-icon, .icon-button svg, .link-external { color: CanvasText; }
+  .nav-icon, .search-field .nav-icon, .icon-button svg, .link-external { color: CanvasText; }
   nav button[aria-current="page"] .nav-icon, .search-field:focus-within .nav-icon { color: Highlight; }
   /* Borderless text buttons get the look of a link or a button back. */
   .more, .result-section { color: LinkText; text-decoration: underline; }

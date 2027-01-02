@@ -68,12 +68,12 @@ export function createToasts({ environment, dialog, launcher, open, reloadFacebo
   // buttons share one box, so a narrow window wraps them together under the message.
   // small: a one-line notice in the bottom corner, for something just done on the page.
   function toast(message, { tone = 'info', action, actions = action ? [action] : [], duration, small = false } = {}) {
-    // An error also shows an icon, so it doesn't rest on the red edge alone.
+    // An error also shows an icon, so it doesn't rest on the red edge alone. It sits in the
+    // message, so a long one wraps beside it rather than dropping under it on a phone.
     const mark = tone === 'error' ? icon(ALERT_ICON) : null;
     mark?.setAttribute('class', 'toast-icon');
     const el = h('div', { class: `toast ${tone}${small ? ' small' : ''}` },
-      mark,
-      h('span', { text: typeof message === 'function' ? message() : message }),
+      h('span', { class: mark ? 'with-icon' : null }, mark, typeof message === 'function' ? message() : message),
       actions.length ? h('div', { class: 'actions' },
         ...actions.map((entry) => h('button', {
           type: 'button',
