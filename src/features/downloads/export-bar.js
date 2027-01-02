@@ -34,7 +34,7 @@ const CSS = `
 .count { padding: 0 6px; color: var(--subtext); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; user-select: none; }
 .bar[data-dragging] .count { cursor: grabbing; }
 button {
-  min-height: 32px; padding: 7px 11px; border: 1px solid var(--surface1); border-radius: 6px;
+  min-height: 32px; padding: 7px 12px; border: 1px solid var(--surface1); border-radius: 6px;
   background: var(--surface0); color: var(--text); font: inherit; cursor: pointer;
   transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
