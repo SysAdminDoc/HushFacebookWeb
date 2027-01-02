@@ -2470,6 +2470,42 @@ test('an empty list field shows its example lines, one per line', () => {
   assert.equal(shadow.querySelector('textarea[data-key="words.list"]').getAttribute('placeholder'), 'giveaway\ncrypto');
 });
 
+test('the sideways page row marks the edges with more pages past them, mirrored right to left', () => {
+  const { shadow, panel, win } = setup();
+  panel.open('feed');
+  const nav = shadow.querySelector('nav');
+  Object.defineProperty(nav, 'scrollWidth', { configurable: true, get: () => 900 });
+  Object.defineProperty(nav, 'clientWidth', { configurable: true, get: () => 390 });
+  const edges = () => [nav.hasAttribute('data-more-left'), nav.hasAttribute('data-more-right')];
+  nav.scrollLeft = 0;
+  nav.dispatchEvent(new win.Event('scroll'));
+  assert.deepEqual(edges(), [false, true], 'at the start, more to the right');
+  nav.scrollLeft = 200;
+  nav.dispatchEvent(new win.Event('scroll'));
+  assert.deepEqual(edges(), [true, true]);
+  nav.scrollLeft = 510;
+  nav.dispatchEvent(new win.Event('scroll'));
+  assert.deepEqual(edges(), [true, false], 'at the end, more to the left only');
+  shadow.querySelector('.root').setAttribute('dir', 'rtl');
+  nav.scrollLeft = 0;
+  nav.dispatchEvent(new win.Event('scroll'));
+  assert.deepEqual(edges(), [true, false], 'right to left starts at the right, with more to the left');
+});
+
+test("an off row's options in search results say they wait for its switch", () => {
+  const features = [{ id: 'speedy', section: 'playback', title: 'Keep your video speed', description: 'The speed you pick stays.', default: false,
+    options: [{ key: 'step', type: 'select', label: 'Speed step', default: 1, choices: [{ value: 1, label: 'Quarter steps' }] }] }];
+  const { shadow, panel, win, settings } = setup({ features });
+  panel.open('playback');
+  const search = shadow.querySelector('[data-key="search"]');
+  search.value = 'quarter';
+  search.dispatchEvent(new win.Event('input', { bubbles: true }));
+  assert.equal(shadow.querySelector('.result .options-note')?.textContent, 'These take effect once the switch is on.');
+  settings.set('speedy', true);
+  search.dispatchEvent(new win.Event('input', { bubbles: true }));
+  assert.equal(shadow.querySelector('.result .options-note'), null, 'gone once it is on');
+});
+
 test('the clear button shows while something is typed and empties the search back to the page', () => {
   const { shadow, panel, win } = setup();
   panel.open('general');

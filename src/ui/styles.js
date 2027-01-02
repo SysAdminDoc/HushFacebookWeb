@@ -1,7 +1,7 @@
 // Shared colors also keep floating media controls in step with settings. Those float over photos
 // and videos, so they keep this dark set on either theme, as Facebook's own video controls do.
 export const uiTokens = `
-  --base: #15191f; --mantle: #101419; --crust: #0d1117; --field: #0d1117;
+  --base: #15191f; --mantle: #101419; --crust: #0d1117; --field: #0d1117; --toast: #262f3c; --toast-border: #3d4a5c;
   --surface0: #1a2029; --surface1: #303b4b;
   --text: #edf2f8; --subtext: #a6afbd; --accent: #8abfff; --accent-ink: #12263e; --placeholder: #8f97a4;
   --border: #2b333f; --selected: #1c3048; --control: #768599;
@@ -16,7 +16,7 @@ export const uiTokens = `
 // The panel on Facebook's light mode (page-theme.js). Text on every surface it sits on reads at
 // 4.5:1 or better, and the controls' edges at 3:1 (tests/styles.test.js checks both).
 export const uiLightTokens = `
-  --base: #ffffff; --mantle: #f5f6f8; --crust: #eef0f3; --field: #ffffff;
+  --base: #ffffff; --mantle: #f5f6f8; --crust: #eef0f3; --field: #ffffff; --toast: #ffffff; --toast-border: #cdd3db;
   --surface0: #f7f8fa; --surface1: #dde2e8;
   --text: #1c1e21; --subtext: #59616d; --accent: #0b5cd6; --accent-ink: #ffffff; --placeholder: #626a76;
   --border: #d9dde3; --selected: #e6effc; --control: #7d8794;
@@ -190,6 +190,7 @@ a.card .text { flex: 1; min-width: 0; }
 .note { color: var(--peach); font-size: 13px; line-height: 19px; margin-top: 6px; }
 .unavailable .title { color: var(--subtext); }
 .options { margin: 14px 0 2px; padding-block: 2px; padding-inline: 14px 0; border-inline-start: 2px solid var(--rail); display: grid; gap: 12px; }
+.options-note { margin: 0; color: var(--subtext); font-size: 13px; line-height: 19px; }
 .options label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; color: var(--subtext); font-size: 14px; line-height: 21px; }
 .options .option-toggle { flex-wrap: nowrap; justify-content: space-between; gap: 14px; }
 .option-toggle .switch { order: 1; }
@@ -209,7 +210,10 @@ a.card .text { flex: 1; min-width: 0; }
 .options input[type="number"] { width: 110px; }
 .options label:has(> textarea) { flex-direction: column; align-items: stretch; gap: 8px; }
 .options textarea { display: block; width: 100%; resize: vertical; min-height: 88px; line-height: 1.5; }
-.options textarea::placeholder, .options input::placeholder { color: var(--placeholder); opacity: 1; }
+/* Example lines lean, so they don't pass for entries already saved. Arabic and Chinese have no
+   italic of their own, so they keep upright letters. */
+.options textarea::placeholder, .options input::placeholder { color: var(--placeholder); opacity: 1; font-style: italic; }
+.options :is(textarea, input):is(:lang(ar), :lang(zh))::placeholder { font-style: normal; }
 .options textarea.code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 13px; white-space: pre; tab-size: 2; }
 /* Toggle switch: a squared track and knob on the panel's radius scale (no pill). The knob's dark outline keeps a 3:1
    boundary against the blue track. */
@@ -299,7 +303,7 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
    under an empty region. */
 .toast-live, .toast-wait { display: grid; gap: var(--toast-gap); justify-items: inherit; min-width: 0; max-width: 100%; }
 :is(.toast-live, .toast-wait):not(:empty) ~ :is(.toast-live, .toast-wait):not(:empty) { margin-top: var(--toast-gap); }
-.toast { display: flex; align-items: center; gap: 8px 16px; max-width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--surface0); border: 1px solid var(--surface1); box-shadow: 0 10px 30px var(--shadow-md); font-size: 14px; overflow-wrap: anywhere; flex-wrap: wrap; animation: rise 0.18s ease-out; }
+.toast { display: flex; align-items: center; gap: 8px 16px; max-width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--toast); border: 1px solid var(--toast-border); box-shadow: 0 10px 30px var(--shadow-md); font-size: 14px; overflow-wrap: anywhere; flex-wrap: wrap; animation: rise 0.18s ease-out; }
 .toast span { min-width: 0; flex: 1 1 auto; }
 .toast span.with-icon { display: flex; align-items: flex-start; gap: 10px; }
 .toast-icon { width: 18px; height: 18px; margin-top: 1px; fill: var(--red); fill-rule: evenodd; }
@@ -365,14 +369,20 @@ nav, main, .log, textarea { scrollbar-width: thin; scrollbar-color: var(--surfac
   .power-state { display: none; }
   .icon-button { width: 36px; height: 36px; }
   .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  nav { display: flex; align-items: center; gap: 4px; padding: 8px; overflow-x: auto; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  nav { display: flex; align-items: center; gap: 4px; padding: 8px; overflow-x: auto; scroll-padding-inline: 32px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
   .nav-label, .nav-count { display: none; }
   .search-field { min-width: 0; }
   .search-field .nav-icon { top: 10px; width: 18px; height: 18px; }
-  .search { width: 100%; padding-inline: 38px 10px; font-size: 13px; }
+  .search { width: 100%; padding-inline: 38px 36px; font-size: 13px; }
   nav button { flex: none; gap: 8px; white-space: nowrap; width: auto; min-height: 38px; padding: 6px 12px; font-size: 13px; }
   nav button[aria-current="page"]::before { inset: auto 10px -1px; width: auto; height: 2px; border-radius: 4px 4px 0 0; }
   nav hr { display: none; }
+  nav[data-more-left] { --fade-left: 28px; }
+  nav[data-more-right] { --fade-right: 28px; }
+  nav[data-more-left], nav[data-more-right] {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+  }
   main { padding: 16px 12px 24px; }
   .reload-card { gap: 12px; flex-wrap: wrap; }
   .group { margin-top: 20px; }

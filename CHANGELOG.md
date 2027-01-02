@@ -10,7 +10,10 @@
 * The numbers Export lists puts on cards use Facebook's own button colors, so they follow Accent color, and they're squared off to match.
 * The notice that Facebook's feed is still loading has a Dismiss button, so you can put it away without waiting out its minute.
 * Find a setting shows a clear button whenever something's typed in it. Chrome only drew its own while the box had focus.
-* The word, name and site lists show a few example lines while they're empty, and Marketplace's price boxes say No limit.
+* The word, name and site lists show a few example lines in slanted type while they're empty, and Marketplace's price boxes say No limit.
+* Notices have a surface of their own, a step lighter than the cards in the dark theme, so one doesn't melt into the card under it.
+* On a narrow window the row of settings pages fades at the edge with more pages past it, and the page you're on stays clear of the fade.
+* A search result for a switch that's off says its options take effect once the switch is on.
 * Text boxes in the light theme are white now, so they don't look grayed out.
 * Clearer wording in a few spots. Hide posts by words says "Hide matching posts in search results too" instead of "Hide them", Overview says "Posts removed before they showed", and the Hide parts of the page bar explains its preview in plainer words.
 * New switch under Comments, Go to the comment a link points to (off to start). When a notification or a link opens a post at a comment or a reply, the page scrolls to that comment and outlines it for a moment, so you can tell which one it was. It stops looking the moment you scroll.

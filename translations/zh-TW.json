@@ -918,6 +918,7 @@
   "The {part} styles couldn't be built": "無法建立「{part}」的樣式",
   "There's nothing on this list yet.": "此清單目前沒有任何項目。",
   "There's nothing to save there now. Go back to the photo or video and try again.": "目前沒有可儲存的內容。請回到相片或影片再試一次。",
+  "These take effect once the switch is on.": "開關開啟後，這些設定才會生效。",
   "This activity save is still unconfirmed": "尚未確認活動紀錄是否已儲存",
   "This activity save is still unconfirmed. Your recovery copy stays here.": "尚未確認活動紀錄是否已儲存。還原用的副本會保留在這裡。",
   "This browser still has {list} from before each Facebook account kept its own. They aren't tied to any account. Add them to signed-out browsing, or delete them.": "這個瀏覽器仍保留各 Facebook 帳號分開儲存資料之前的{list}。這些資料不屬於任何帳號。你可以在登出時使用，或將其刪除。",

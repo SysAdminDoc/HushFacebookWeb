@@ -211,6 +211,19 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     const watch = new Resize(measureNotices);
     for (const el of [toasts.box, corner.box, main]) watch.observe(el);
   }
+  // The sideways page row of a narrow panel fades at an edge with more pages past it, so a phone
+  // shows there's more to scroll to. Right to left counts scrollLeft down from 0.
+  const markNavEdges = () => {
+    const max = nav.scrollWidth - nav.clientWidth;
+    const rtl = root.getAttribute('dir') === 'rtl';
+    const scrolled = rtl ? -nav.scrollLeft : nav.scrollLeft;
+    const before = max > 1 && scrolled > 1;
+    const after = max > 1 && scrolled < max - 1;
+    nav.toggleAttribute('data-more-left', rtl ? after : before);
+    nav.toggleAttribute('data-more-right', rtl ? before : after);
+  };
+  nav.addEventListener('scroll', markNavEdges, { passive: true });
+  if (Resize) new Resize(markNavEdges).observe(nav);
   // What the page builders (pages.js) and the actions behind their buttons (panel-actions.js) use
   // of the panel. The getters are state the panel replaces as it goes, so it's read when needed.
   const panel = {
@@ -269,6 +282,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
   // current page in view. The upright sidebar already shows it, so nothing moves there.
   function revealCurrentPage() {
     nav.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    markNavEdges();
   }
 
   function clearSearch() {
@@ -358,6 +372,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     main.scrollTop = scrollTop;
     nav.scrollLeft = navScroll[0];
     nav.scrollTop = navScroll[1];
+    markNavEdges();
     // Horizontal scroll offsets change sign in RTL. Keep the selected section in view
     // when a language change mirrors the panel, while preserving normal redraw scroll.
     if (directionChanged) nav.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });

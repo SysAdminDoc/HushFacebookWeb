@@ -283,7 +283,11 @@ export function createPages(panel, panelActions) {
           feature.reload ? h('div', { class: 'note', id: ids.reload, text: t('Applies after Facebook reloads.') }) : null,
           status === undefined ? null : h('div', { class: 'note', 'data-status-for': feature.id, role: 'status', hidden: status === null, text: t(status ?? '') })),
         toggle(feature.id, feature.title, { locked: blocked, describedBy })),
-      (on || showOptions) && options.length ? h('div', { class: 'options' }, options.map((option) => optionControl(feature, option, dots))) : null,
+      // A search result shows an off row's options too, so they can be set first. A line says
+      // they wait for the switch, so a change there doesn't look like it did nothing.
+      (on || showOptions) && options.length ? h('div', { class: 'options' },
+        on ? null : h('p', { class: 'options-note', text: t('These take effect once the switch is on.') }),
+        options.map((option) => optionControl(feature, option, dots))) : null,
       on ? featureLinks(feature) : null,
       on ? featureActions(feature) : null);
   }

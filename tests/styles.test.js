@@ -11,7 +11,7 @@ const tokens = (css) => Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-
 
 const PAIRS = [
   // Rows, notes, errors, the log and the footer.
-  { on: ['base', 'mantle', 'crust', 'surface0', 'field'], colors: ['text', 'subtext', 'accent', 'red', 'peach'], least: 4.5 },
+  { on: ['base', 'mantle', 'crust', 'surface0', 'field', 'toast'], colors: ['text', 'subtext', 'accent', 'red', 'peach'], least: 4.5 },
   // The current page in the menu, the reload card and the setup tiles.
   { on: ['selected', 'tile-top', 'tile-hover'], colors: ['text', 'subtext', 'accent'], least: 4.5 },
   { on: ['accent'], colors: ['accent-ink'], least: 4.5 },
