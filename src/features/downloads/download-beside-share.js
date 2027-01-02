@@ -83,6 +83,8 @@ svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--hfw-icon)
 :host([data-compact]) .word { display: none; }
 :host([data-compact]) button { padding: 0 8px; }
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+/* High contrast forces the word's color but not the icon's stroke, which would stay Facebook's pale gray. */
+@media (forced-colors: active) { svg { stroke: ButtonText; } button:focus-visible { outline-color: Highlight; } }
 `;
 
 // The row a Share marker sits in, and Share's box in it (the row's child holding the marker), or

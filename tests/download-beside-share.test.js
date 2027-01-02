@@ -279,6 +279,7 @@ test("a narrow row shows the icon alone, and the button takes Share's height and
   assert.equal(host.style.getPropertyValue('--hfw-height'), '36px');
   assert.equal(host.getAttribute('data-theme'), 'light');
   assert.match(host.getAttribute('style'), /min-width: 0/);
+  assert.match(host.shadowRoot.querySelector('style').textContent, /@media \(forced-colors: active\) \{ svg \{ stroke: ButtonText; \}/, 'high contrast colors the icon too');
 
   // Wrapped under Share counts as no room too, and side by side with room is fine.
   const rect = (top) => ({ left: 0, top, right: 80, bottom: top + 36, width: 80, height: 36 });
