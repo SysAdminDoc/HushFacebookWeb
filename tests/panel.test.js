@@ -111,7 +111,7 @@ test('Overview says what was hidden on the page, keeps up while open, and Show t
   diagnostics.decide({ post: 'UzpfSTEyMw', rule: 'Sponsored', signal: 'th_dat_spo', layer: 'data' });
   diagnostics.decide({ post: null, rule: 'Filtered listing', signal: 'no more pages', layer: 'data', drop: false });
   await tick();
-  assert.deepEqual(lines(), ['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Removed before they showed: 1'], 'a post sent twice counts once');
+  assert.deepEqual(lines(), ['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Posts removed before they showed: 1'], 'a post sent twice counts once');
 
   // Notes off: nothing on the page says where the posts went, and Show them still works.
   const hiddenNow = () => posts.filter((post) => hider.isHidden(post)).length;
@@ -124,7 +124,7 @@ test('Overview says what was hidden on the page, keeps up while open, and Show t
   assert.equal(hider.hide(posts[0], 'Filter', 'cats'), false, 'and not hidden again');
   assert.ok(shadow.activeElement === card(), 'focus stays on the card once its button goes');
   assert.equal(showThem(), null);
-  assert.deepEqual(lines(), ['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Removed before they showed: 1']);
+  assert.deepEqual(lines(), ['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Posts removed before they showed: 1']);
   assert.ok([...shadow.querySelectorAll('.toast')].some((toast) => toast.textContent.includes('Showing 3 hidden posts again')));
 
   // A post that loads later is hidden as usual, and Show them comes back for it.
@@ -170,7 +170,7 @@ test('with only posts taken out of the data, Overview leads with that count', as
   diagnostics.decide({ post: 'UzpfSTEyMw', rule: 'Sponsored', signal: 'th_dat_spo', layer: 'data' });
   diagnostics.decide({ post: 'UzpfSTQ1Ng', rule: 'Sponsored reel', signal: 'reel_ad', layer: 'data', listed: false });
   await tick();
-  assert.deepEqual(lines(), ['Removed before they showed: 2']);
+  assert.deepEqual(lines(), ['Posts removed before they showed: 2']);
   assert.equal(diagnostics.decisions().length, 1, 'a decision kept off the list still counts');
 });
 
@@ -2460,6 +2460,31 @@ test('search finds settings by their words, changes toggles in place, and clears
   shadow.querySelector('[data-key="nav:general"]').click();
   assert.equal(shadow.querySelector('#hfw-section-title').textContent, 'General', 'a page button clears the search');
   assert.equal(search.value, '');
+});
+
+test('an empty list field shows its example lines, one per line', () => {
+  const features = [{ id: 'words', section: 'feed', title: 'Hide posts by words', description: 'Words.', default: true,
+    options: [{ key: 'list', type: 'text', label: 'One word per line', placeholder: ['giveaway', 'crypto'], default: '' }] }];
+  const { shadow, panel } = setup({ features });
+  panel.open('feed');
+  assert.equal(shadow.querySelector('textarea[data-key="words.list"]').getAttribute('placeholder'), 'giveaway\ncrypto');
+});
+
+test('the clear button shows while something is typed and empties the search back to the page', () => {
+  const { shadow, panel, win } = setup();
+  panel.open('general');
+  const search = shadow.querySelector('[data-key="search"]');
+  const clear = shadow.querySelector('[data-key="search-clear"]');
+  assert.equal(clear.hidden, true, 'nothing typed, nothing to clear');
+  assert.equal(clear.getAttribute('aria-label'), 'Clear search');
+  search.value = 'language';
+  search.dispatchEvent(new win.Event('input', { bubbles: true }));
+  assert.equal(clear.hidden, false);
+  clear.click();
+  assert.equal(search.value, '');
+  assert.equal(clear.hidden, true);
+  assert.equal(shadow.querySelector('#hfw-section-title').textContent, 'General', 'back on the page it started from');
+  assert.equal(shadow.activeElement, search, 'focus goes back to the box');
 });
 
 test('search covers every kind of General row', () => {

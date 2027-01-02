@@ -39,6 +39,7 @@ export const PASS_THROUGH = new Map([
   ['src/ui/pages.js t(found.empty)', 'an empty link list, from the actions.links calls'],
   ['src/core/tasks.js t(result.phrase, { ...result.vars, keeper: t(KEEPER) })', "the storage check's phrases, read from english(phrase) in failure()"],
   ['src/features/feed/feed-guard.js t(title)', "a feed switch's title, from the feature list"],
+  ['src/ui/pages.js t(line)', "an option's example lines (option.placeholder), from the feature list"],
   ['src/core/log.js english(text, vars)', 'a logged phrase, collected from its log.error call'],
   ['src/ui/toasts.js t(entry.phrase, vars)', 'a logged phrase, collected from its log.error call'],
   ['src/ui/toasts.js t(entry.phrase)', 'a logged phrase, collected from its log.error call'],
@@ -361,6 +362,7 @@ export async function collectPhrases() {
     phrases.add(feature.title).add(feature.description);
     for (const option of feature.options ?? []) {
       if (option.label) phrases.add(option.label);
+      for (const line of option.placeholder ?? []) phrases.add(line);
       for (const choice of option.choices ?? []) if (choice.label) phrases.add(choice.label);
     }
   }

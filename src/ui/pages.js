@@ -117,6 +117,8 @@ export function createPages(panel, panelActions) {
       const entry = fieldErrors.get(key);
       return typeof entry === 'function' ? entry() : entry;
     };
+    // An empty list shows a few example lines, each its own phrase, so they come in every language.
+    const placeholder = option.placeholder?.map((line) => t(line)).join('\n');
     const field = (control) => h('div', { class: 'field' }, h('label', null, dot ? h('span', null, t(option.label), dot) : t(option.label), control),
       fieldErrors.has(key) ? h('p', { class: 'field-error', id: errorId, role: freshErrors.has(key) ? 'alert' : null, text: errorText() }) : null);
     switch (option.type) {
@@ -130,7 +132,7 @@ export function createPages(panel, panelActions) {
       default:
         // A short value, like a font name or a color, gets one line.
         if (option.lines === 1) {
-          return field(h('input', { ...props, type: 'text', value, maxLength: option.maxLength, spellcheck: 'false', onchange: (event) => apply(key, event.target.value.trim(), event.target) }));
+          return field(h('input', { ...props, type: 'text', value, placeholder, maxLength: option.maxLength, spellcheck: 'false', onchange: (event) => apply(key, event.target.value.trim(), event.target) }));
         }
         return field(
           h('textarea', {
@@ -139,7 +141,7 @@ export function createPages(panel, panelActions) {
             rows: option.rows ?? 3, class: option.code ? 'code' : undefined, spellcheck: option.code ? 'false' : undefined, dir: option.code ? 'ltr' : undefined,
             // The browser stops a paste at the setting's limit, rather than the save failing
             // and the text being lost on the next redraw.
-            maxLength: option.maxLength,
+            maxLength: option.maxLength, placeholder,
             onchange: (event) => apply(key, event.target.value, event.target),
           }, value));
     }
@@ -462,9 +464,9 @@ export function createPages(panel, panelActions) {
     return h('div', { class: `card hidden-count${total || dropped ? ' has-hidden' : ''}`, tabindex: '-1', dataset: { key: 'overview-hidden' } },
       // With nothing hidden on the page, the drops are the whole story, so they make the title.
       h('div', { class: 'hidden-copy' },
-        h('div', { class: 'title', text: total ? t('Hidden on this page: {count}', { count: total }) : dropped ? t('Removed before they showed: {count}', { count: dropped }) : t('Nothing hidden on this page yet') }),
+        h('div', { class: 'title', text: total ? t('Hidden on this page: {count}', { count: total }) : dropped ? t('Posts removed before they showed: {count}', { count: dropped }) : t('Nothing hidden on this page yet') }),
         counts.length ? h('div', { class: 'desc', text: counts.slice(0, TOP_REASONS).map(([reason, count]) => t('{reason}: {count}', { reason: reasonWords(reason), count })).join(t(', ')) }) : null,
-        total && dropped ? h('div', { class: 'desc', text: t('Removed before they showed: {count}', { count: dropped }) }) : null),
+        total && dropped ? h('div', { class: 'desc', text: t('Posts removed before they showed: {count}', { count: dropped }) }) : null),
       showing ? h('div', { class: 'actions' },
         h('button', { class: 'button', type: 'button', text: t('Show them'), dataset: { key: 'overview-hidden:show' }, onclick: showHidden })) : null);
   }

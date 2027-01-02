@@ -41,7 +41,7 @@ export async function overviewHidden() {
 
   const card = () => shadow.querySelector('[data-key="overview-hidden"]');
   const lines = () => [...card().querySelectorAll('.title, .desc')].map((line) => line.textContent);
-  check(JSON.stringify(lines()) === JSON.stringify(['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Removed before they showed: 1']), `Overview reads ${JSON.stringify(lines())}`);
+  check(JSON.stringify(lines()) === JSON.stringify(['Hidden on this page: 3', 'Your filters: 2, Ads: 1', 'Posts removed before they showed: 1']), `Overview reads ${JSON.stringify(lines())}`);
   check(posts.every((post) => !post.firstElementChild.checkVisibility()), 'A hidden post still shows');
   const button = card().querySelector('[data-key="overview-hidden:show"]');
   const box = button.getBoundingClientRect();

@@ -120,7 +120,7 @@ export function startPartPicker({ root, host, doc, win, rules, onSave, onEnd }) 
     const picked = state === 'picked';
     title.textContent = !picked ? t('Point at a part of Facebook and click it') : result.line ? rules.describe(result.line) : refusalText(result.refused);
     hint.textContent = !picked ? t('Nothing on the page reacts to clicks until you save or cancel.')
-      : result.line ? t('It shows hidden now. Save keeps it hidden, and Bigger or Smaller changes what goes.') : '';
+      : result.line ? t('Hidden for now so you can see what goes. Save keeps it that way, and Bigger or Smaller changes how much.') : '';
     buttons.save.hidden = !picked;
     buttons.save.disabled = !result?.line;
     buttons.bigger.hidden = !picked;

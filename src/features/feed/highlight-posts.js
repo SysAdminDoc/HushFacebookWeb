@@ -81,8 +81,8 @@ export default {
   description: 'Draws a colored bar along posts matching your words, patterns (re:) or names. Works on Home, in groups and in search results.',
   default: false,
   options: [
-    { key: 'words', type: 'text', label: 'Words or phrases to highlight (one per line, or re: for a pattern)', default: '', maxLength: 5000 },
-    { key: 'people', type: 'text', label: 'People, Pages or groups to highlight (one name per line)', default: '', maxLength: 5000 },
+    { key: 'words', type: 'text', label: 'Words or phrases to highlight (one per line, or re: for a pattern)', placeholder: ['concert tickets', 'garage sale'], default: '', maxLength: 5000 },
+    { key: 'people', type: 'text', label: 'People, Pages or groups to highlight (one name per line)', placeholder: ['Jane Doe'], default: '', maxLength: 5000 },
     { key: 'color', type: 'select', label: 'Highlight color', default: 'blue', choices: COLOR_CHOICES },
   ],
   css: highlightCss,

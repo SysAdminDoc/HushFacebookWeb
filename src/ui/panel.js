@@ -123,7 +123,13 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     class: 'search', type: 'search', autocomplete: 'off', spellcheck: 'false', dataset: { key: 'search' },
     oninput: (event) => { setQuery(event.target.value); main.scrollTop = 0; render(); },
   });
-  const searchField = h('div', { class: 'search-field' }, navigationIcon('search'), search);
+  // Chrome shows the box's own clear mark only while it has focus, so the panel draws one whenever
+  // something is typed. It puts focus back in the box for the next search.
+  const searchClear = h('button', {
+    class: 'search-clear', type: 'button', hidden: true, dataset: { key: 'search-clear' },
+    onclick: () => { clearSearch(); main.scrollTop = 0; render(); search.focus({ preventScroll: true }); },
+  }, navigationIcon('close'));
+  const searchField = h('div', { class: 'search-field' }, navigationIcon('search'), search, searchClear);
   const pauseState = h('span', { class: 'power-state', id: 'hfw-power-state' });
   // The save line changes twice on every switch flip ("Saving changes..." and back), so it's no
   // live region: a screen reader would read both after the switch says its own state. A failed
@@ -241,6 +247,8 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     nav.setAttribute('aria-label', t('Settings pages'));
     search.placeholder = t('Find a setting');
     search.setAttribute('aria-label', t('Find a setting'));
+    searchClear.setAttribute('aria-label', t('Clear search'));
+    searchClear.title = t('Clear search');
     closeButton.setAttribute('aria-label', t('Close settings'));
     closeButton.title = t('Close settings');
     subtitle.textContent = t('Settings');
@@ -273,6 +281,7 @@ export function mountPanel({ settings, features, log, hider, diagnostics, action
     const words = (text) => text.trim().replace(/\s+/g, ' ').toLowerCase();
     if (words(value) !== words(query)) closedHelp.clear();
     query = value;
+    searchClear.hidden = value === '';
   }
 
   // A search result's link: opens its page with that row's control focused, or the row's button

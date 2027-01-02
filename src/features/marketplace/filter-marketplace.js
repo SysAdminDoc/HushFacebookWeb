@@ -375,9 +375,9 @@ export default {
     },
     { key: 'placeholderPrices', type: 'toggle', label: 'Hide placeholder prices (0, 1, 123, 1,234 and similar)', default: false },
     { key: 'words', type: 'toggle', label: 'Hide listings whose title or seller is on your Hide posts by words lists', default: false },
-    { key: 'marketplaceWords', type: 'text', label: 'Hide Marketplace listings matching these words or sellers (one per line, Marketplace only)', default: '', maxLength: 5000 },
-    { key: 'minPrice', type: 'text', lines: 1, label: 'Lowest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
-    { key: 'maxPrice', type: 'text', lines: 1, label: 'Highest price to show. Leave it empty for no limit', default: '', maxLength: 16 },
+    { key: 'marketplaceWords', type: 'text', label: 'Hide Marketplace listings matching these words or sellers (one per line, Marketplace only)', placeholder: ['replica', 'for parts'], default: '', maxLength: 5000 },
+    { key: 'minPrice', type: 'text', lines: 1, label: 'Lowest price to show. Leave it empty for no limit', placeholder: ['No limit'], default: '', maxLength: 16 },
+    { key: 'maxPrice', type: 'text', lines: 1, label: 'Highest price to show. Leave it empty for no limit', placeholder: ['No limit'], default: '', maxLength: 16 },
     { key: 'places', type: 'text', label: 'Show only listings from these places. One per line, a city and state like Austin, TX or a state like TX. Leave it empty for anywhere', default: '', maxLength: 2000 },
   ],
 

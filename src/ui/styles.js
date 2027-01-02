@@ -1,7 +1,7 @@
 // Shared colors also keep floating media controls in step with settings. Those float over photos
 // and videos, so they keep this dark set on either theme, as Facebook's own video controls do.
 export const uiTokens = `
-  --base: #15191f; --mantle: #101419; --crust: #0d1117;
+  --base: #15191f; --mantle: #101419; --crust: #0d1117; --field: #0d1117;
   --surface0: #1a2029; --surface1: #303b4b;
   --text: #edf2f8; --subtext: #a6afbd; --accent: #8abfff; --accent-ink: #12263e; --placeholder: #8f97a4;
   --border: #2b333f; --selected: #1c3048; --control: #768599;
@@ -16,7 +16,7 @@ export const uiTokens = `
 // The panel on Facebook's light mode (page-theme.js). Text on every surface it sits on reads at
 // 4.5:1 or better, and the controls' edges at 3:1 (tests/styles.test.js checks both).
 export const uiLightTokens = `
-  --base: #ffffff; --mantle: #f5f6f8; --crust: #eef0f3;
+  --base: #ffffff; --mantle: #f5f6f8; --crust: #eef0f3; --field: #ffffff;
   --surface0: #f7f8fa; --surface1: #dde2e8;
   --text: #1c1e21; --subtext: #59616d; --accent: #0b5cd6; --accent-ink: #ffffff; --placeholder: #626a76;
   --border: #d9dde3; --selected: #e6effc; --control: #7d8794;
@@ -128,11 +128,18 @@ nav hr { border: 0; border-top: 1px solid var(--border); margin: 12px 12px; }
 .search-field .nav-icon { position: absolute; inset-inline-start: 12px; top: 10px; pointer-events: none; color: var(--subtext); width: 20px; height: 20px; transition: color 0.15s ease; }
 .search-field:focus-within .nav-icon { color: var(--accent); }
 .search {
-  display: block; box-sizing: border-box; width: 100%; margin: 0; padding-block: 9px; padding-inline: 42px 12px;
-  background: var(--crust); border: 1px solid var(--control); border-radius: 10px; font-size: 14px; line-height: 20px;
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding-block: 9px; padding-inline: 42px 40px;
+  background: var(--field); border: 1px solid var(--control); border-radius: 10px; font-size: 14px; line-height: 20px;
   text-overflow: ellipsis; transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .search:hover { border-color: var(--tile-hover-border); }
+/* The panel's own clear button replaces the browser's, which Chrome shows only on focus. */
+.search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.search-clear { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--subtext); cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.search-clear:hover { background: var(--surface0); color: var(--text); }
+.search-clear:focus-visible { outline-offset: -2px; }
+.search-clear[hidden] { display: none; }
+.search-field .search-clear .nav-icon { position: static; width: 16px; height: 16px; color: inherit; }
 .search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); }
 .search::placeholder { color: var(--placeholder); opacity: 1; text-overflow: ellipsis; }
 .result { padding: 14px 0; border-top: 1px solid var(--border); }
@@ -190,7 +197,7 @@ a.card .text { flex: 1; min-width: 0; }
 .field-error { color: var(--red); font-size: 13px; line-height: 19px; margin: 6px 0 0; }
 .options [aria-invalid="true"] { border-color: var(--red); background: var(--red-tint); }
 .options select, .options input[type="text"], .options input[type="number"], .options textarea {
-  min-width: 0; max-width: 100%; background: var(--crust); border: 1px solid var(--control); border-radius: 8px; padding: 8px 12px;
+  min-width: 0; max-width: 100%; background: var(--field); border: 1px solid var(--control); border-radius: 8px; padding: 8px 12px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .options select:hover:not(:disabled), .options input[type="text"]:hover:not(:disabled), .options input[type="number"]:hover:not(:disabled), .options textarea:hover:not(:disabled) { border-color: var(--tile-hover-border); }
@@ -201,6 +208,7 @@ a.card .text { flex: 1; min-width: 0; }
 .options input[type="number"] { width: 110px; }
 .options label:has(> textarea) { flex-direction: column; align-items: stretch; gap: 8px; }
 .options textarea { display: block; width: 100%; resize: vertical; min-height: 88px; line-height: 1.5; }
+.options textarea::placeholder, .options input::placeholder { color: var(--placeholder); opacity: 1; }
 .options textarea.code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 13px; white-space: pre; tab-size: 2; }
 /* Toggle switch: a squared track and knob on the panel's radius scale (no pill). The knob's dark outline keeps a 3:1
    boundary against the blue track. */

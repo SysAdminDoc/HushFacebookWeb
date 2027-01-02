@@ -313,13 +313,13 @@ export function previewReport({ data, page }) {
 }
 
 const OPTIONS = [
-  { key: 'words', type: 'text', label: 'One word, name or site per line. Start a line with re: to use a regular expression.', default: '', maxLength: 20000 },
-  { key: 'people', type: 'text', label: "Hide posts by these people, Pages or groups. One name per line, written the way Facebook shows it, or choose Hide posts by in a post's three-dot menu. A name only matches who posted, and names aren't unique, so it hides everyone who goes by it.", default: '', maxLength: 20000 },
-  { key: 'sites', type: 'text', label: 'Hide posts that link to these sites. One site per line, like news.example. Its subdomains count too.', default: '', maxLength: 20000 },
-  { key: 'showPeople', type: 'text', label: 'Always show posts by these people, Pages or groups, even when something here would hide them. One name per line.', default: '', maxLength: 20000 },
-  { key: 'showSites', type: 'text', label: 'Always show posts that link to these sites, even when something here would hide them. One site per line.', default: '', maxLength: 20000 },
+  { key: 'words', type: 'text', label: 'One word, name or site per line. Start a line with re: to use a regular expression.', placeholder: ['giveaway', 'crypto', 're:^breaking news'], default: '', maxLength: 20000 },
+  { key: 'people', type: 'text', label: "Hide posts by these people, Pages or groups. One name per line, written the way Facebook shows it, or choose Hide posts by in a post's three-dot menu. A name only matches who posted, and names aren't unique, so it hides everyone who goes by it.", placeholder: ['Jane Doe', 'Springfield News'], default: '', maxLength: 20000 },
+  { key: 'sites', type: 'text', label: 'Hide posts that link to these sites. One site per line, like news.example. Its subdomains count too.', placeholder: ['news.example', 'shop.example'], default: '', maxLength: 20000 },
+  { key: 'showPeople', type: 'text', label: 'Always show posts by these people, Pages or groups, even when something here would hide them. One name per line.', placeholder: ['Jane Doe'], default: '', maxLength: 20000 },
+  { key: 'showSites', type: 'text', label: 'Always show posts that link to these sites, even when something here would hide them. One site per line.', placeholder: ['news.example'], default: '', maxLength: 20000 },
   ...KINDS.map(({ key, label }) => ({ key, type: 'toggle', label: `Hide all ${label}`, default: false })),
-  { key: 'search', type: 'toggle', label: 'Hide them in search results too', default: false },
+  { key: 'search', type: 'toggle', label: 'Hide matching posts in search results too', default: false },
   { key: 'comments', type: 'toggle', label: 'Hide comments that match your words, people or sites too', default: false },
   { key: 'reels', type: 'toggle', label: 'Skip reels that match your words, people or sites too', default: false },
   { key: 'preview', type: 'toggle', label: 'Preview: count what each line would hide, and hide nothing', default: false },

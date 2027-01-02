@@ -11,14 +11,14 @@ const tokens = (css) => Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-
 
 const PAIRS = [
   // Rows, notes, errors, the log and the footer.
-  { on: ['base', 'mantle', 'crust', 'surface0'], colors: ['text', 'subtext', 'accent', 'red', 'peach'], least: 4.5 },
+  { on: ['base', 'mantle', 'crust', 'surface0', 'field'], colors: ['text', 'subtext', 'accent', 'red', 'peach'], least: 4.5 },
   // The current page in the menu, the reload card and the setup tiles.
   { on: ['selected', 'tile-top', 'tile-hover'], colors: ['text', 'subtext', 'accent'], least: 4.5 },
   { on: ['accent'], colors: ['accent-ink'], least: 4.5 },
-  // The search box's placeholder, drawn at full strength.
-  { on: ['crust'], colors: ['placeholder'], least: 4.5 },
+  // The search box's and fields' placeholder, drawn at full strength.
+  { on: ['field'], colors: ['placeholder'], least: 4.5 },
   // Switch, field and button edges, the on switch and an invalid field's edge.
-  { on: ['base', 'surface0', 'crust'], colors: ['control', 'accent', 'red'], least: 3 },
+  { on: ['base', 'surface0', 'crust', 'field'], colors: ['control', 'accent', 'red'], least: 3 },
   // The status dot, on the brand row's card.
   { on: ['base', 'mantle', 'surface0'], colors: ['green'], least: 3 },
 ];
