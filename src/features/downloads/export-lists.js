@@ -566,13 +566,15 @@ export function tabStops(root) {
 }
 
 // The list on screen and its bar. Exported for tests, which hand in timers, now and save.
-// The number on each card, drawn by CSS from this attribute (the option #21 asked for).
+// The number on each card, drawn by CSS from this attribute (the option #21 asked for). It takes
+// Facebook's own button colors, so it matches the page and follows Accent color.
 export const NUMBER_ATTR = 'data-hfw-list-n';
 const NUMBER_CSS = `[${NUMBER_ATTR}] { position: relative; }
 [${NUMBER_ATTR}]::before {
   content: attr(${NUMBER_ATTR}); position: absolute; z-index: 1; top: 2px; inset-inline-start: 2px; pointer-events: none;
-  min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px;
-  background: #1877f2; color: #fff; font: 600 11px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center;
+  min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 6px;
+  background: var(--primary-button-background, #0866ff); color: var(--primary-button-text, #fff);
+  font: 600 11px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; text-align: center;
   box-shadow: 0 0 0 2px var(--card-background, #fff);
 }`;
 
