@@ -218,7 +218,7 @@ test('the stuck feed notice turns its own warning off from Stop these warnings',
   const { started, runChecks, tick, stuck, shadow } = stuckHome(t);
   runChecks();
   assert.equal(stuck().length, 1);
-  assert.deepEqual([...stuck()[0].querySelectorAll('button')].map((entry) => entry.textContent), ['Pause for this tab', 'Stop these warnings', 'Copy report']);
+  assert.deepEqual([...stuck()[0].querySelectorAll('button')].map((entry) => entry.textContent), ['Pause for this tab', 'Stop these warnings', 'Copy report', 'Dismiss']);
   button(stuck()[0], 'Stop these warnings').click();
   for (let i = 0; i < 20 && !/Feed load warnings are off/.test(shadow().textContent); i++) await tick();
   assert.equal(started.settings.get('ui.loadWarning'), false);

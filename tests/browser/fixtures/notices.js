@@ -54,7 +54,7 @@ export async function stuckNotice() {
   const run = () => {};
   panel.toast(`Facebook's feed is still loading after ${LOAD_WAIT_MS / 1000} seconds. If HushFacebook Web is getting in the way, pause it for this tab.`, {
     duration: 60000,
-    actions: [{ label: 'Pause for this tab', run }, { label: 'Stop these warnings', run }, { label: 'Copy report', run, keep: true }],
+    actions: [{ label: 'Pause for this tab', run }, { label: 'Stop these warnings', run }, { label: 'Copy report', run, keep: true }, { label: 'Dismiss', run }],
   });
   await frame();
   const toast = shadow.querySelector('.toast');

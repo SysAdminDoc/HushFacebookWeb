@@ -7,6 +7,7 @@
 * The Updates card under General lost the empty gap under its text, and Cancel on the Hide parts of the page bar no longer drops onto a line of its own.
 * Find a setting lists the switches named for what you typed first, then the ones whose description has it, then the rest. Typing "video" used to show Hide posts by words near the top, just because one of its options mentions video posts.
 * The numbers Export lists puts on cards use Facebook's own button colors, so they follow Accent color, and they're squared off to match.
+* The notice that Facebook's feed is still loading has a Dismiss button, so you can put it away without waiting out its minute.
 * New switch under Comments, Go to the comment a link points to (off to start). When a notification or a link opens a post at a comment or a reply, the page scrolls to that comment and outlines it for a moment, so you can tell which one it was. It stops looking the moment you scroll.
 * Keep your place in the feed keeps your groups feed where it was too. Facebook reloads that list in place and scrolls it back to the top when you come back after an hour away. Diagnostics counts each refresh it stopped.
 * **Docs:** The install steps say what to do when Chrome downloads the userscript instead of handing it to your manager, which newer Chrome versions can do.

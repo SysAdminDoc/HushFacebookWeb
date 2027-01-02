@@ -223,6 +223,8 @@ export function boot({ win, doc, access, own = globalThis, features = allFeature
             { label: 'Pause for this tab', run: pauseTab },
             { label: 'Stop these warnings', run: stopLoadWarnings },
             { label: 'Copy report', run: () => panel?.copyReport(), keep: true },
+            // It stays up a minute, so it can be put away without choosing one of the others.
+            { label: 'Dismiss', run: () => {} },
           ],
         });
       },
