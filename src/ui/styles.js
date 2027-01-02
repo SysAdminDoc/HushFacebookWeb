@@ -162,7 +162,7 @@ main > .visually-hidden:first-child + * { margin-top: 0; }
 .card { padding: 16px 0; border-top: 1px solid var(--border); }
 .card:first-child { border-top: 0; }
 .card:last-child { border-bottom: 0; }
-.hidden-count { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; padding: 16px 20px; border-radius: 11px; }
+.hidden-count { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; padding: 16px 20px; border-radius: 12px; }
 .hidden-count:focus-visible { outline-offset: 2px; border-radius: 12px; }
 .hidden-copy { flex: 1 1 240px; min-width: 0; }
 .hidden-count .actions { margin-top: 0; flex: none; }
@@ -202,11 +202,12 @@ a.card .text { flex: 1; min-width: 0; }
 .options label:has(> textarea) { flex-direction: column; align-items: stretch; gap: 8px; }
 .options textarea { display: block; width: 100%; resize: vertical; min-height: 88px; line-height: 1.5; }
 .options textarea.code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 13px; white-space: pre; tab-size: 2; }
-/* Toggle switch track with a round knob. The knob's dark outline keeps a 3:1 boundary against the blue track. */
-.switch { appearance: none; flex: none; width: 44px; height: 24px; margin: 0; border: 1px solid var(--control); border-radius: 12px; background: var(--surface1); position: relative; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease; }
+/* Toggle switch: a squared track and knob on the panel's radius scale (no pill). The knob's dark outline keeps a 3:1
+   boundary against the blue track. */
+.switch { appearance: none; flex: none; width: 44px; height: 24px; margin: 0; border: 1px solid var(--control); border-radius: 6px; background: var(--surface1); position: relative; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease; }
 .switch:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--accent); }
 .row > .switch { margin-top: 1px; }
-.switch::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--subtext); border: 1px solid transparent; transition: transform 0.15s ease; }
+.switch::after { content: ""; position: absolute; top: 2px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 4px; background: var(--subtext); border: 1px solid transparent; transition: transform 0.15s ease, background 0.15s ease; }
 .switch:checked { background: var(--accent); border-color: var(--accent); }
 .switch:checked:hover:not(:disabled):not([aria-disabled="true"]) { filter: brightness(1.06); }
 .switch:checked::after { transform: translateX(calc(var(--flip) * 20px)); background: var(--knob); border-color: var(--knob-border); }
@@ -236,6 +237,7 @@ a.card .text { flex: 1; min-width: 0; }
 .new-dot { position: relative; display: inline-block; flex: none; width: 8px; height: 8px; margin-inline-start: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 nav button .new-dot { margin-inline-start: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.actions:empty { display: none; }
 .links { list-style: none; margin: 16px 0 0; padding-block: 0; padding-inline: 0 4px; max-height: 320px; overflow-y: auto; border-top: 1px solid var(--border); }
 .links li { display: flex; flex-direction: column; padding: 8px 8px; border-bottom: 1px solid var(--border); min-width: 0; border-radius: 6px; transition: background 0.12s ease; }
 .links li:hover { background: var(--mantle); }
@@ -290,6 +292,8 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 :is(.toast-live, .toast-wait):not(:empty) ~ :is(.toast-live, .toast-wait):not(:empty) { margin-top: var(--toast-gap); }
 .toast { display: flex; align-items: center; gap: 8px 16px; max-width: 100%; padding: 12px 16px; border-radius: 10px; background: var(--surface0); border: 1px solid var(--surface1); box-shadow: 0 10px 30px var(--shadow-md); font-size: 14px; overflow-wrap: anywhere; flex-wrap: wrap; animation: rise 0.18s ease-out; }
 .toast span { min-width: 0; flex: 1 1 auto; }
+.toast-icon { width: 18px; height: 18px; fill: var(--red); fill-rule: evenodd; }
+.toast.small .toast-icon { width: 16px; height: 16px; }
 .toast .actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; margin-inline-start: auto; }
 .toast.error { border-color: var(--red); box-shadow: inset calc(var(--flip) * 3px) 0 0 var(--red), 0 10px 30px var(--shadow-md); }
 .toast button { flex: none; min-height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-weight: 600; padding: 4px 8px; transition: background 0.15s ease; }
@@ -316,7 +320,7 @@ dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .picker-hint { color: var(--subtext); font-size: 13px; max-width: 60ch; }
 .picker-hint:empty { display: none; }
 .picker .actions { margin-top: 8px; }
-.picker .button { min-height: 36px; padding: 6px 14px; }
+.picker .button { min-height: 36px; min-width: 80px; padding: 6px 14px; }
 .picker .button:disabled { opacity: 0.55; cursor: not-allowed; }
 .picker .button:disabled:hover { background: transparent; border-color: var(--control); }
 .picker-outline { position: fixed; z-index: 2147483002; pointer-events: none; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -395,6 +399,17 @@ nav, main, .log, textarea { scrollbar-width: thin; scrollbar-color: var(--surfac
   .picker-outline.refused { border-color: CanvasText; border-style: dashed; }
   nav button[aria-current="page"], .tile, .settings-group, .diagnostic-card, .empty, .links-empty, .power, .toast, .picker { border: 1px solid CanvasText; }
   nav button[aria-current="page"], .toast.error { border-color: Highlight; }
+  nav button:not([aria-current="page"]) { border-color: Canvas; }
+  nav button[aria-current="page"]::before { forced-color-adjust: none; background: Highlight; }
+  .toast-icon { forced-color-adjust: none; fill: CanvasText; }
+  /* An svg keeps a color set on itself (the browser's preserve-parent-color), so the pastel icon colors
+     would stay on a white Canvas. System colors put them back in the theme. */
+  .brand-icon svg { fill: CanvasText; }
+  .nav-icon, .icon-button svg, .link-external { color: CanvasText; }
+  nav button[aria-current="page"] .nav-icon, .search-field:focus-within .nav-icon { color: Highlight; }
+  /* Borderless text buttons get the look of a link or a button back. */
+  .more, .result-section { color: LinkText; text-decoration: underline; }
+  .toast button { border: 1px solid ButtonText; }
   .power-dot { forced-color-adjust: none; background: CanvasText; }
   .new-dot { forced-color-adjust: none; background: Highlight; }
 }

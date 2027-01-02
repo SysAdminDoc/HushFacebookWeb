@@ -5,7 +5,8 @@
 
 import { EXTENSION_RELOADED, extensionReloaded } from '../core/bridge.js';
 import { t } from '../core/i18n.js';
-import { h } from './h.js';
+import { h, icon } from './h.js';
+import { ALERT_ICON } from './icons.js';
 
 const ERROR_TOAST_GAP_MS = 15000;
 const SOMETHING_WRONG = 'Something went wrong';
@@ -67,7 +68,11 @@ export function createToasts({ environment, dialog, launcher, open, reloadFacebo
   // buttons share one box, so a narrow window wraps them together under the message.
   // small: a one-line notice in the bottom corner, for something just done on the page.
   function toast(message, { tone = 'info', action, actions = action ? [action] : [], duration, small = false } = {}) {
+    // An error also shows an icon, so it doesn't rest on the red edge alone.
+    const mark = tone === 'error' ? icon(ALERT_ICON) : null;
+    mark?.setAttribute('class', 'toast-icon');
     const el = h('div', { class: `toast ${tone}${small ? ' small' : ''}` },
+      mark,
       h('span', { text: typeof message === 'function' ? message() : message }),
       actions.length ? h('div', { class: 'actions' },
         ...actions.map((entry) => h('button', {

@@ -2,6 +2,9 @@
 
 ## v0.0.78 (2027-01-01, unreleased)
 
+* The switches in the settings panel have square corners now, like its buttons and cards. An error notice carries an alert icon too, so it doesn't lean on its red edge alone.
+* In Windows high contrast mode the panel's icons take the system colors instead of staying pale blue and gray on white, the page you're on is marked with the highlight color, and More, the page names over search results and the buttons on a notice look like links and buttons again.
+* The Updates card under General lost the empty gap under its text, and Cancel on the Hide parts of the page bar no longer drops onto a line of its own.
 * New switch under Comments, Go to the comment a link points to (off to start). When a notification or a link opens a post at a comment or a reply, the page scrolls to that comment and outlines it for a moment, so you can tell which one it was. It stops looking the moment you scroll.
 * Keep your place in the feed keeps your groups feed where it was too. Facebook reloads that list in place and scrolls it back to the top when you come back after an hour away. Diagnostics counts each refresh it stopped.
 * **Docs:** The install steps say what to do when Chrome downloads the userscript instead of handing it to your manager, which newer Chrome versions can do.

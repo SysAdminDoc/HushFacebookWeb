@@ -7,6 +7,9 @@ export const SLIDERS_ICON = [
   'M3 17h12v2H3z', 'M19 17h2v2h-2z', 'M15 15h4v6h-4z',
 ];
 
+// A filled circle with an exclamation mark cut out of it (fill-rule evenodd), for error notices.
+export const ALERT_ICON = ['M12 2a10 10 0 1 1 0 20a10 10 0 0 1 0 -20z M11 6.5h2v8h-2z M11 16h2v2h-2z'];
+
 // Tabler's filled settings gear. The teeth and the hole are one path, the hole drawn the other
 // way round, and the settings button fills it evenodd as well.
 export const GEAR_ICON = [
