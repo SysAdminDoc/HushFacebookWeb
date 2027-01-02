@@ -46,13 +46,23 @@ export function searchText(feature, sections) {
   return text;
 }
 
+// Rows whose own name holds every word come first, then rows whose name and help do, then the rest (a
+// word found only in an option or a page name), each kind in the panel's order. Typing "video"
+// lists the video switches before Hide posts by words, whose option names video posts.
 export function findFeatures(features, sections, query) {
   const words = wordsOf(query);
   if (!words.length) return [];
-  return features.filter((feature) => {
-    const text = searchText(feature, sections);
-    return words.every((word) => text.includes(word));
-  });
+  const holds = (text) => words.every((word) => text.includes(word));
+  const rank = (feature) => {
+    const title = both(feature.title, feature.vars);
+    if (holds(fold(title.join(' ')))) return 0;
+    return holds(fold([...title, ...both(feature.description, feature.vars)].join(' '))) ? 1 : 2;
+  };
+  return features
+    .filter((feature) => holds(searchText(feature, sections)))
+    .map((feature, index) => ({ feature, index, rank: rank(feature) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ feature }) => feature);
 }
 
 // Whether a found row should open the help it keeps behind More: some word typed is in that part

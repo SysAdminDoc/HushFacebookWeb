@@ -60,3 +60,10 @@ test('in another language the words shown and the English words both find a sett
   assert.equal(matchingAction(row, 'three'), 'check', "a button's shown words pick it too");
   assert.ok(ids('volume').includes('keepVolume'), 'the real list keeps its English words');
 });
+
+test("rows named for the words come first, then ones whose help has them, then option and page matches", () => {
+  const found = ids('video');
+  const named = found.findIndex((id) => features.find((feature) => feature.id === id).title.toLowerCase().includes('video'));
+  assert.equal(named, 0, 'a setting with video in its name leads');
+  assert.ok(found.indexOf('hidePostsByWords') > found.indexOf('videoQuality'), 'Hide posts by words, found by its "Hide all video posts" option, comes after');
+});
