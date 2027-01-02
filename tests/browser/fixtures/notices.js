@@ -47,7 +47,7 @@ function mount(unseen = [], on = []) {
   return { panel, shadow };
 }
 
-// The notice a stuck feed gets (boot.js), with its three buttons, on a phone-sized window: its
+// The notice a stuck feed gets (boot.js), with its four buttons, on a phone-sized window: its
 // words and every button stay on the screen, wrapping instead of running off the side.
 export async function stuckNotice() {
   const { panel, shadow } = mount();
@@ -64,7 +64,7 @@ export async function stuckNotice() {
   const screen = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
   check(within(box, screen), `The notice runs off the screen: ${Math.round(box.left)} to ${Math.round(box.right)} of ${window.innerWidth}`);
   const buttons = [...toast.querySelectorAll('button')];
-  check(buttons.length === 3, `${buttons.length} buttons`);
+  check(buttons.length === 4, `${buttons.length} buttons`);
   for (const button of buttons) {
     check(within(button.getBoundingClientRect(), box), `"${button.textContent}" sits outside the notice`);
     check(button.scrollWidth <= button.clientWidth + 1, `"${button.textContent}" is cut off`);
