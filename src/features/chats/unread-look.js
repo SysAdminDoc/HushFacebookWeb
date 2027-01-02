@@ -30,7 +30,7 @@ const LINK = `a[${UNREAD_MARK}]`;
 export const UNREAD_LOOK_CSS = `${LINK} span { font-weight: 600 !important; color: var(--primary-text) !important; }
 ${LINK} div > span ~ span, ${LINK} div > span ~ span span { font-weight: 400 !important; color: var(--secondary-text) !important; }
 ${LINK} > div > div > div:last-child { min-width: 24px !important; }
-${LINK}::after { content: ""; position: absolute; top: 50%; inset-inline-end: 8px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--blue-link); pointer-events: none; }`;
+${LINK}::after { content: ""; position: absolute; top: 50%; inset-inline-end: 8px; width: 12px; height: 12px; margin-top: -6px; border-radius: 6px; background: var(--blue-link); pointer-events: none; }`;
 
 // The thread a queued task belongs to, as digits ("e2ee:" first for an encrypted chat), or null.
 // Never throws: this runs while a receipt is being held back, and a failing rule would let the

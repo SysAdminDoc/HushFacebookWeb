@@ -73,7 +73,7 @@ test("the search placeholder isn't faded below its color, and the dialog veil ha
 });
 
 test('panel controls avoid pill border-radii in favor of the panel radius scale', () => {
-  assert.doesNotMatch(panelCss, /border-radius:\s*999\d*px/);
+  assert.doesNotMatch(panelCss, /border-radius:\s*(999\d*px|50%)/);
   // The switch is squared: a 24 px track at 6 px and its knob at 4 px, never half their height.
   assert.match(panelCss, /\.switch \{[^}]*height: 24px;[^}]*border-radius: 6px;/);
   assert.match(panelCss, /\.switch::after \{[^}]*border-radius: 4px;/);

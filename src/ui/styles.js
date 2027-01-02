@@ -47,11 +47,12 @@ button, input, select, textarea { font: inherit; color: inherit; -webkit-tap-hig
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 svg { flex: none; }
-/* The gear passes for one of the round buttons in Facebook's top bar: their size, and their
-   colors through Facebook's own variables, which reach in here (themes included). The fallbacks
-   are for a page that doesn't set them. launcher-place.js puts it beside them. */
+/* The gear sits with the round buttons in Facebook's top bar: their size, and their colors through
+   Facebook's own variables, which reach in here (themes included), with the panel's 12 px corners
+   instead of a circle. The fallbacks are for a page that doesn't set them. launcher-place.js puts
+   it beside them. */
 .launcher {
-  position: fixed; z-index: 2147483000; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  position: fixed; z-index: 2147483000; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px;
   display: grid; place-items: center; color: var(--primary-icon, var(--text));
   background: var(--secondary-button-background, var(--surface1));
 }
@@ -91,7 +92,7 @@ header h2 { margin: 0; font-size: 18px; line-height: 22px; font-weight: 650; let
 /* The power switch and its state share one control: green dot and On, or a peach dot and Paused. */
 .power { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding-block: 4px; padding-inline: 12px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface0); cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; }
 .power:hover { border-color: var(--tile-hover-border); background: var(--tile-hover); }
-.power-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-glow); }
+.power-dot { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--green); box-shadow: 0 0 0 3px var(--green-glow); }
 .power[data-state="paused"] { border-color: var(--peach-border); }
 .power[data-state="paused"]:hover { border-color: var(--peach); }
 .power[data-state="paused"] .power-dot { background: var(--peach); box-shadow: 0 0 0 3px var(--peach-glow); }
@@ -242,7 +243,7 @@ a.card .text { flex: 1; min-width: 0; }
 .tile-copy { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .page-tile .tile-count { margin-top: auto; padding-top: 4px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.new-dot { position: relative; display: inline-block; flex: none; width: 8px; height: 8px; margin-inline-start: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.new-dot { position: relative; display: inline-block; flex: none; width: 8px; height: 8px; margin-inline-start: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; }
 nav button .new-dot { margin-inline-start: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .actions:empty { display: none; }

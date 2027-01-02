@@ -2,6 +2,7 @@
 
 ## v0.0.78 (2027-01-01, unreleased)
 
+* The settings gear in Facebook's top bar is a rounded square now, matching the panel, where it used to be a circle like Facebook's own buttons.
 * The switches in the settings panel have square corners now, like its buttons and cards. An error notice carries an alert icon too, so it doesn't lean on its red edge alone.
 * In Windows high contrast mode the panel's icons take the system colors instead of staying pale blue and gray on white, the page you're on is marked with the highlight color, and More, the page names over search results and the buttons on a notice look like links and buttons again.
 * The Updates card under General lost the empty gap under its text, and Cancel on the Hide parts of the page bar no longer drops onto a line of its own.
